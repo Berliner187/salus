@@ -23,6 +23,19 @@ def _r(v, nd=2):
         return None
 
 
+def fmt_num(v, nd=0):
+    if v is None:
+        return "—"
+    return f"{float(v):.{nd}f}".replace(".", ",")
+
+
+def fmt_signed(v, nd=2):
+    if v is None:
+        return "—"
+    s = f"{abs(float(v)):.{nd}f}".replace(".", ",")
+    return ("+" if float(v) >= 0 else "−") + s
+
+
 def _mean(vals):
     vals = [v for v in vals if v is not None]
     return sum(vals) / len(vals) if vals else None
@@ -188,11 +201,15 @@ def daily_features(con, hist_start, to_d):
             continue
         mid = bed + (wake - bed) / 2
         key = d.isoformat()
-        feats["sleep_mid"][key] = mid.hour * 60 + mid.minute + mid.second / 60.0
+        # Clock times are stored as minutes since noon (0 = 12:00, 720 = 00:00,
+        # 780 = 01:00). This removes the midnight wrap-around so that means, SD
+        # and shifts are not distorted by 23:xx vs 00:xx sharing one scale.
+        mid_min = mid.hour * 60 + mid.minute + mid.second / 60.0
+        feats["sleep_mid"][key] = (mid_min - 720) % 1440
         bm = bed.hour * 60 + bed.minute
         wm = wake.hour * 60 + wake.minute
-        feats["sleep_bed"][key] = bm + (1440 if bm < 12 * 60 else 0)
-        feats["sleep_wake"][key] = wm
+        feats["sleep_bed"][key] = (bm - 720) % 1440
+        feats["sleep_wake"][key] = (wm - 720) % 1440
         if inbed:
             feats["sleep_frag"][key] = (awake or 0) / inbed * 100.0
         if eff is not None:
@@ -200,34 +217,85 @@ def daily_features(con, hist_start, to_d):
     return feats
 
 
+def _clock_from_noon(v):
+    return None if v is None else (float(v) + 720.0) % 1440.0
+
+
 def _ev(feats, key, label, unit, ws, we, nd=1, kind="num", min_points=BASE_MIN_POINTS):
     mp = feats.get(key, {})
     st = window_stat(mp, ws, we, min_points=min_points)
+    value = _r(st["value"], nd) if st.get("value") is not None else None
+    baseline = st.get("baseline")
+    series = _series(mp, we - timedelta(days=13), we)
+    if kind == "clock":
+        value = _r(_clock_from_noon(value), 0) if value is not None else None
+        if baseline:
+            baseline = {
+                "median": _r(_clock_from_noon(baseline["median"]), 0),
+                "low": _r(_clock_from_noon(baseline["low"]), 0),
+                "high": _r(_clock_from_noon(baseline["high"]), 0),
+                "n": baseline.get("n"),
+            }
+        series = [{"bucket": p["bucket"], "value": _r(_clock_from_noon(p["value"]), 0) if p["value"] is not None else None} for p in series]
     row = {
         "key": key, "label": label, "unit": unit, "kind": kind,
-        "value": _r(st["value"], nd) if st.get("value") is not None else None,
+        "value": value,
         "z": st.get("z"), "available": bool(st["available"] and st.get("z") is not None),
-        "baseline": st.get("baseline"), "reason": st.get("reason"),
-        "series": _series(mp, we - timedelta(days=13), we),
+        "baseline": baseline, "reason": st.get("reason"),
+        "series": series,
     }
     return row
 
 
+def _clock_diff(cur, base):
+    """Shortest signed difference between two clock times (minutes)."""
+    if cur is None or base is None:
+        return None
+    return ((cur - base + 720) % 1440) - 720
+
+
 # ---------------- domains ----------------
 def _band_from_scores(scores):
+    """Personal range for the recovery index: median ± 1.4826·MAD.
+
+    Min–max was misleading (one extreme historical day stretched the range to
+    19.7–93.9 and made a score of 31 look «normal»); median ± MAD is the same
+    robust rule used for every other baseline and reports the sample size.
+    """
     vals = [s for s in scores if s is not None]
     if len(vals) < 3:
         return None
-    return {"median": _r(_median(vals), 1), "low": _r(min(vals), 1), "high": _r(max(vals), 1), "n": len(vals)}
-
-
-def _domain(key, title, value, unit, direction, direction_text, z, duration, baseline, components, availability, level1, method, kind="num"):
+    med = statistics.median(vals)
+    mad = _mad(vals)
     return {
+        "median": _r(med, 1),
+        "low": _r(max(0.0, med - 1.4826 * mad), 1),
+        "high": _r(min(100.0, med + 1.4826 * mad), 1),
+        "n": len(vals),
+        "mad": _r(mad, 2),
+        "method": "median ± 1.4826·MAD по истории индекса",
+    }
+
+
+def _dir_word(z, up="выше обычного", down="ниже обычного", stable="в пределах обычного", thr=0.4):
+    if z is None:
+        return "нет базы для сравнения"
+    if z <= -thr:
+        return down
+    if z >= thr:
+        return up
+    return stable
+
+
+def _domain(key, title, value, unit, direction, direction_text, z, duration, baseline, components, availability, level1, method, kind="num", **extra):
+    row = {
         "key": key, "title": title, "value": value, "unit": unit, "kind": kind,
         "direction": direction, "directionText": direction_text, "deviationZ": z,
         "durationDays": duration, "baseline": baseline,
         "components": components, "availability": availability, "level1": level1, "method": method,
     }
+    row.update(extra)
+    return row
 
 
 def _comp(ev, key, title=None, unit=None):
@@ -250,41 +318,70 @@ def build_domains(feats, EV, streaks, rec, var_stats, settings, from_d, to_d, ws
     # Recovery
     rec_components = [_comp(hrv, "hrv"), _comp(rhr, "rhr"), _comp(sleep, "sleep"), _comp(load, "load"), _comp(temp, "temp")]
     favor = fav_mean([hrv["z"], -rhr["z"] if rhr["z"] is not None else None, sleep["z"], -temp["z"] if temp["z"] is not None else None])
-    if favor is None:
+    rec_score = _r(rec.get("score"), 0)
+    rec_band = _band_from_scores([h.get("score") for h in rec.get("history", [])])
+    # Direction is derived from the recovery index itself (same scale as the
+    # displayed value), not from an equally weighted average of components that
+    # ignored the index weights. This removes the mismatch where 31/100 was
+    # labelled «в пределах обычного» next to a high end of the personal range.
+    rec_z = None
+    if rec_band and rec_score is not None and rec_band.get("mad"):
+        rec_z = _r((rec_score - rec_band["median"]) / (1.4826 * rec_band["mad"]))
+    elif favor is not None:
+        rec_z = _r(favor)
+    if rec_z is None:
         direction, dtext = "unknown", "недостаточно данных"
-    elif favor <= -0.4:
+    elif rec_z <= -0.4:
         direction, dtext = "down", "ниже привычного"
-    elif favor >= 0.4:
+    elif rec_z >= 0.4:
         direction, dtext = "up", "выше привычного"
     else:
         direction, dtext = "stable", "в пределах обычного"
     rec_avail = bool(rec.get("available") or sum(1 for c in rec_components if c["available"]) >= 2)
     domains.append(_domain(
-        "recovery", "Восстановление", _r(rec.get("score"), 0), "/100", direction, dtext,
-        _r(favor), max(streaks["hrv_low"], streaks["rhr_high"], streaks["sleep_low"]),
-        _band_from_scores([h.get("score") for h in rec.get("history", [])]),
+        "recovery", "Восстановление", rec_score, "/100", direction, dtext,
+        rec_z, max(streaks["hrv_low"], streaks["rhr_high"], streaks["sleep_low"]),
+        rec_band,
         rec_components, rec_avail,
-        "Оценка восстановления по HRV, пульсу покоя, сну и температуре относительно вашей личной нормы.",
-        "Направление — среднее благоприятных z: z(HRV), −z(пульс покоя), z(сон), −z(температура). Индекс восстановления — экспериментальный (SALUS v1.0).",
+        f"Индекс восстановления {rec_score if rec_score is not None else '—'}/100 — {dtext} относительно вашей истории; основан на HRV, пульсе покоя, сне, температуре и нагрузке.",
+        "Направление и z — положение индекса восстановления относительно медианы его истории ± 1.4826·MAD. Индекс — экспериментальный (SALUS v1.0), не медицинский показатель.",
+        favorZ=_r(favor),
+        baselineMethod=(rec_band or {}).get("method"),
     ))
 
     # Cardiovascular
+    # The displayed value is resting heart rate (75 bpm), while the domain
+    # direction is a composite of HRV and inverted resting HR. Previously the
+    # domain showed RHR z (+0.26) together with «ниже привычного» computed from
+    # the composite — a direct contradiction. Now the composite direction is
+    # labelled as such, and the primary value carries its own direction/z.
     cardio_comps = [_comp(hrv, "hrv"), _comp(rhr, "rhr"), _comp(EV["walkingHR"], "walkingHR"), _comp(EV["vo2"], "vo2")]
     favor_cv = fav_mean([hrv["z"], -rhr["z"] if rhr["z"] is not None else None])
     if favor_cv is None:
         dcv, tcv = "unknown", "недостаточно данных"
     elif favor_cv <= -0.4:
-        dcv, tcv = "down", "ниже привычного"
+        dcv, tcv = "down", "ниже привычного (составная оценка HRV и пульса)"
     elif favor_cv >= 0.4:
-        dcv, tcv = "up", "выше привычного"
+        dcv, tcv = "up", "выше привычного (составная оценка HRV и пульса)"
     else:
-        dcv, tcv = "stable", "в пределах обычного"
+        dcv, tcv = "stable", "в пределах обычного (составная оценка HRV и пульса)"
+    rhr_word = _dir_word(rhr["z"], "выше обычного", "ниже обычного", "в пределах обычного")
+    hrv_word = _dir_word(hrv["z"], "выше обычного", "ниже обычного", "в пределах обычного")
+    cv_level1 = (
+        f"Пульс в покое {fmt_num(rhr['value'], 0)} bpm — {rhr_word}"
+        f" (z {fmt_signed(rhr['z'])}); HRV {fmt_num(hrv['value'], 1)} мс — {hrv_word} (z {fmt_signed(hrv['z'])}). "
+        f"Составная оценка сердечного состояния: {('ниже привычного' if dcv == 'down' else 'выше привычного' if dcv == 'up' else 'в пределах обычного' if dcv == 'stable' else 'недостаточно данных')}."
+    )
     domains.append(_domain(
-        "cardiovascular", "Сердечно-сосудистая", rhr["value"], "bpm", dcv, tcv, rhr["z"],
+        "cardiovascular", "Сердечно-сосудистая", rhr["value"], "bpm", dcv, tcv, _r(favor_cv),
         max(streaks["rhr_high"], streaks["hrv_low"]), rhr["baseline"],
         cardio_comps, bool(hrv["available"] or rhr["available"]),
-        "Пульс в покое и HRV относительно вашей обычной картины за предыдущие недели.",
-        "Отклонения: z 7-дневного среднего от медианы 28-дневной базы до окна; масштаб 1.4826·MAD.",
+        cv_level1,
+        "Отклонения: z 7-дневного среднего от медианы 28-дневной базы до окна; масштаб 1.4826·MAD. Направление домена — составное (z HRV и −z пульса покоя); z пульса покоя показан отдельно (valueZ).",
+        valueZ=rhr["z"],
+        valueDirectionText=rhr_word,
+        directionScope="composite",
+        valueLabel="Пульс в покое",
     ))
 
     # Sleep
@@ -325,33 +422,43 @@ def build_domains(feats, EV, streaks, rec, var_stats, settings, from_d, to_d, ws
     ))
 
     # Regularity
+    # sleep_mid is stored as minutes since noon, so SD/shift are computed on an
+    # unwrapped scale (23:30 and 00:30 are 60 minutes apart, not 23 hours).
     mid_vals = _win_vals(feats["sleep_mid"], ws, we)
+    base_vals = _win_vals(feats["sleep_mid"], ws - timedelta(days=BASE_DAYS), ws - timedelta(days=1))
     mid_base = _base(feats["sleep_mid"], ws)
     mid_sd = _sd(mid_vals)
-    base_sd = _sd(_win_vals(feats["sleep_mid"], ws - timedelta(days=BASE_DAYS), ws - timedelta(days=1))) if mid_base else None
-    shift = (mid_vals[-1] - mid_base["median"]) if mid_vals else None
+    base_sd = _sd(base_vals) if mid_base else None
+    shift = None
     if mid_vals and mid_base:
         shift = (sum(mid_vals) / len(mid_vals)) - mid_base["median"]
-    reg_avail = len(mid_vals) >= 3 and mid_base is not None
+    reg_avail = len(mid_vals) >= 3 and mid_base is not None and base_sd is not None
     if not reg_avail:
         dr, tr = "unknown", "недостаточно данных"
-    elif (mid_sd is not None and base_sd and mid_sd > base_sd * 1.25) or (shift is not None and abs(shift) >= 30):
-        dr, tr = "down", "менее регулярно"
+    elif mid_sd is not None and base_sd and mid_sd > base_sd * 1.25:
+        dr, tr = "down", "менее регулярно (разброс вырос)"
+    elif shift is not None and abs(shift) >= 30:
+        dr, tr = "down", "режим сна сместился"
     else:
         dr, tr = "stable", "регулярно"
+    reg_z = _r((mid_sd / base_sd - 1) if (mid_sd is not None and base_sd) else None)
+    reg_note = (
+        f"Разброс середины сна {fmt_num(mid_sd, 0)} мин при обычном {fmt_num(base_sd, 0)} мин "
+        f"(база {len(base_vals)} ночей); сдвиг {fmt_signed(shift, 0)} мин."
+        if reg_avail else "Недостаточно ночей для оценки регулярности: нужно ≥ 3 ночей в окне и ≥ 8 в базе."
+    )
     domains.append(_domain(
         "regularity", "Регулярность", _r(mid_sd, 0), "мин", dr, tr,
-        _r((mid_sd / base_sd - 1) if (mid_sd is not None and base_sd) else None),
-        None,
-        ({"median": _r(base_sd, 0), "low": 0, "high": _r(base_sd * 1.25, 0) if base_sd else None, "n": len(mid_vals)} if base_sd else None),
+        reg_z, None,
+        ({"median": _r(base_sd, 0), "low": 0, "high": _r(base_sd * 1.25, 0), "n": len(base_vals), "unit": "мин SD"} if base_sd else None),
         [
-            {"key": "midpoint_sd", "title": "Разброс середины сна", "value": _r(mid_sd, 0), "unit": "мин", "z": None, "available": reg_avail},
+            {"key": "midpoint_sd", "title": "Разброс середины сна", "value": _r(mid_sd, 0), "unit": "мин", "z": reg_z, "available": reg_avail},
             {"key": "midpoint_shift", "title": "Сдвиг середины сна", "value": _r(shift, 0), "unit": "мин", "z": None, "available": shift is not None},
             {"key": "sleep_cv", "title": "Вариативность длительности сна", "value": var_stats["sleep"].get("cur_cv"), "unit": "% CV", "z": None, "available": var_stats["sleep"]["available"]},
         ],
         reg_avail,
-        "Насколько стабильно время сна и пробуждения относительно вашей обычной картины.",
-        "Разброс — стандартное отклонение середины интервала сна за 7 дней; сдвиг — разница среднего с медианой 28-дневной базы.",
+        reg_note,
+        "Разброс — стандартное отклонение середины интервала сна за 7 дней по круговой шкале (минуты от полудня, переход через полночь не разрывает шкалу); сдвиг — разница среднего с медианой 28-дневной базы.",
     ))
 
     # Stability
@@ -590,10 +697,9 @@ def build_hypotheses(EV, streaks, var_stats, domains, analogs, feats, z_maps, fr
     def shift_of(r):
         if r.get("value") is None or not r.get("baseline"):
             return None
-        v = r["value"] - r["baseline"]["median"]
-        if r["key"] in ("midpoint", "bedtime"):
-            return v
-        return v
+        if r["key"] in ("midpoint", "bedtime", "wake"):
+            return _clock_diff(r["value"], r["baseline"]["median"])
+        return r["value"] - r["baseline"]["median"]
     jet_vals_wd, jet_vals_we = [], []
     s28 = to_d - timedelta(days=27)
     for d in date_range(s28, to_d):
@@ -1050,7 +1156,7 @@ def build_sleep_section(con, feats, EV, var_stats, from_d, to_d, ws, we, setting
     items = [
         {"key": "sleep_regularity", "label": "Регулярность времени сна (SD середины)", "value": _r(mid_sd, 0), "unit": "мин", "available": mid_sd is not None and base_mid_sd is not None, "note": f"база {_r(base_mid_sd, 0)} мин" if base_mid_sd is not None else None},
         {"key": "sleep_timing_drift", "label": "Смещение времени засыпания/середины сна", "value": _r(drift, 0), "unit": "мин", "available": drift is not None, "note": "текущее окно к базе"},
-        {"key": "sleep_midpoint", "label": "Середина окна сна (среднее)", "value": _r(sum(mid_vals) / len(mid_vals), 0) if mid_vals else None, "unit": "clock", "available": bool(mid_vals)},
+        {"key": "sleep_midpoint", "label": "Середина окна сна (среднее)", "value": _r(_clock_from_noon(sum(mid_vals) / len(mid_vals)), 0) if mid_vals else None, "unit": "clock", "available": bool(mid_vals), "note": "среднее по круговой шкале вокруг полудня"},
         {"key": "social_jetlag", "label": "Разница середины сна выходные − будни", "value": _r(jetlag, 0), "unit": "мин", "available": jetlag is not None, "note": "за 28 дней"},
         {"key": "sleep_fragmentation", "label": "Фрагментация сна (Awake / InBed)", "value": _r(frag.get("value"), 1), "unit": "%", "available": frag["available"], "note": f"база {frag.get('baseline', {}).get('median')}%" if frag.get("baseline") else None},
         {"key": "sleep_balance", "label": "Баланс сна за окно (цель − сон)", "value": _r(balance, 0), "unit": "мин", "available": balance is not None, "note": f"цель {int(target)} мин"},
@@ -1060,7 +1166,7 @@ def build_sleep_section(con, feats, EV, var_stats, from_d, to_d, ws, we, setting
         {"key": "sleep_hrv_assoc", "label": "Связь сна с HRV следующего дня", "value": _r(r_sleep_hrv, 3), "unit": "r", "available": r_sleep_hrv is not None, "note": f"n = {len(pairs)} дней"},
     ]
     return {"items": items,
-            "method": "Середина сна = (засыпание + пробуждение)/2 в локальном времени. Social jetlag — разница средних середин в выходные и будни за 28 дней. Фрагментация = awake_min / inbed_min × 100. Баланс сна — сумма (цель − длительность) по ночам окна. Связь сна и HRV — Пирсон по дневным парам, n ≥ 14.",
+            "method": "Середина сна = (засыпание + пробуждение)/2 в локальном времени; рабочие ночи разделены на эпизоды по паузе > 60 мин, дневные эпизоды короче 2,5 ч не считаются ночным сном, время в постели не включает паузы между эпизодами. Статистика середины сна и времени засыпания считается от полудня, поэтому переход через полночь не разрывает шкалу. Social jetlag — разница средних середин в выходные и будни за 28 дней. Фрагментация = awake_min / inbed_min × 100. Баланс сна — сумма (цель − длительность) по ночам окна. Связь сна и HRV — Пирсон по дневным парам, n ≥ 14.",
             "caveat": "Стадии Deep/REM не используются как самостоятельное доказательство качества восстановления."}
 
 

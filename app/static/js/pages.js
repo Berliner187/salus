@@ -1,9 +1,10 @@
-import { api } from './api.js';
-import * as C from './charts.js';
-import * as U from './ui.js';
+import { api } from './api.js?v=4';
+import * as C from './charts.js?v=4';
+import * as U from './ui.js?v=4';
+import * as H from './humanize.js?v=4';
 
 const { esc, fmt, fmtInt, fmtCompact, fmtDuration } = C;
-const { Panel, SectionHeader, MetricCard, MetricInline, MetricDelta, MetricValue, Badge, Status, DataTable, EmptyState, InsightBlock, RecoveryHero, ChartPanel, ChartLegend, MetricComparison } = U;
+const { Panel, SectionHeader, MetricCard, MetricInline, MetricDelta, MetricValue, Badge, Status, DataTable, EmptyState, InsightBlock, ChartPanel, ChartLegend, MethodDetails, ResearchCard, ObsTile } = U;
 
 /* ---------- helpers ---------- */
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -32,6 +33,17 @@ const lastVal = (metric) => {
 };
 const totalOf = (metric) => metric?.totals ? (metric.totals.sum ?? metric.totals.avg ?? null) : null;
 function coverageText(c) { return `${c.daysWithData}/${c.totalDays} дн.`; }
+function medianOf(arr) {
+  const v = (arr || []).filter((x) => x != null).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+function hourMin(min) {
+  if (min == null || Number.isNaN(Number(min))) return '—';
+  const t = Math.round(Number(min));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
 
 function onboarding() {
   return `${SectionHeader({ index: '00', title: 'Добро пожаловать в SALUS', en: 'Human Health Intelligence', lead: 'Локальная система анализа данных Apple Health. Загрузите export.zip — данные останутся на этой машине.' })}
@@ -64,7 +76,7 @@ function metricChartPanel({ metric, title, kicker = '', note = '', band = false,
   return ChartPanel({ title: title || metric.title, kicker: kicker || metric.titleEn || '', note, chart, extra, foot, legend });
 }
 
-/* ================= v2 analytical helpers ================= */
+/* ================= v2/v3 analytical helpers ================= */
 function clockFmt(min) { if (min == null) return '—'; let m = Math.round(Number(min)) % 1440; if (m < 0) m += 1440; return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`; }
 function evValue(row, ndOverride = null) {
   if (!row || row.value == null) return '—';
@@ -81,10 +93,15 @@ function evValue(row, ndOverride = null) {
   return `${fmt(row.value, nd)} ${u}`;
 }
 function dirArrow(dir) { return dir === 'up' ? '▲' : dir === 'down' ? '▼' : dir === 'stable' ? '–' : '·'; }
-function zChip(z) { if (z == null) return '<span class="badge dash">нет базы</span>'; const strong = Math.abs(z) >= 1; return `<span class="badge ${strong ? 'solid' : ''}">z ${z > 0 ? '+' : ''}${fmt(z, 2)}</span>`; }
+function zChip(z) {
+  if (z == null) return '<span class="badge dash">нет базы</span>';
+  const strong = Math.abs(z) >= 1;
+  return `<span class="badge ${strong ? 'solid' : ''}" title="${esc(H.zPhrase(z))}">z ${z > 0 ? '+' : ''}${fmt(z, 2)}</span>`;
+}
 function fmtDomainValue(d) {
   if (!d.availability || d.value == null) return '—';
-  if (d.key === 'sleep' || d.unit === 'мин') return fmtDuration(d.value);
+  if (d.key === 'sleep' || (d.unit === 'мин' && d.key !== 'regularity')) return fmtDuration(d.value);
+  if (d.key === 'regularity') return hourMin(d.value);
   if (d.unit === '/100') return `${fmt(d.value, 0)} <span class="metric-unit">/ 100</span>`;
   if (d.unit === 'у.е.') return `${fmt(d.value, 0)} <span class="metric-unit">у.е.</span>`;
   if (d.unit === 'bpm') return `${fmt(d.value, 0)} <span class="metric-unit">bpm</span>`;
@@ -94,17 +111,18 @@ function fmtDomainValue(d) {
   return `${fmt(d.value, 1)} <span class="metric-unit">${esc(d.unit || '')}</span>`;
 }
 function evidenceRow(r) {
-  const extra = r.note ? `<span class="ev-note">${esc(r.note)}</span>` : '';
+  const note = r.note || (r.key === 'cardiovascular' ? 'z — составная оценка HRV и пульса покоя' : '');
+  const extra = note ? `<span class="ev-note">${esc(note)}</span>` : '';
   return `<div class="ev-row"><span class="ev-label">${esc(r.label || r.key)}</span>${r.series?.length ? `<span class="ev-spark">${C.sparkline(r.series, { width: 96, height: 28 })}</span>` : ''}<span class="ev-val mono">${esc(evValue(r))}</span>${zChip(r.z)}${extra}</div>`;
 }
 function evGroup(title, rows, cls) {
   if (!rows || !rows.length) return '';
   return `<div class="ev-group"><div class="ev-group-title"><span class="badge ${cls}">${rows.length}</span> ${esc(title)}</div>${rows.map(evidenceRow).join('')}</div>`;
 }
-function EvidenceStack(h) {
+function EvidenceStack(h, { compact = false } = {}) {
   if (!h) return '';
   const html = [evGroup('Подтверждающие сигналы', h.support, 'solid'), evGroup('Противоречащие сигналы', h.contradict, 'hatch'), evGroup('Нейтральные', h.neutral, 'dash'), evGroup('Недостающие данные', h.missing, 'dash')].join('');
-  return html || '<div class="air-note">Нет доступных сигналов для оценки.</div>';
+  return html ? `<div class="evidence-stack${compact ? ' compact' : ''}">${html}</div>` : '<div class="air-note">Нет доступных сигналов для оценки.</div>';
 }
 function levelBadge(h) {
   const cls = (h.level === 'sustained' || h.level === 'repeated') ? 'solid' : h.level === 'insufficient' || h.level === 'none' ? 'dash' : '';
@@ -116,16 +134,17 @@ function linkChips(links) {
 }
 function HypothesisMain(h, sys) {
   if (!h) return `<div class="air-note">В окне анализа не сформировано ни одной подтверждённой гипотезы.</div>`;
+  const evidence = EvidenceStack(h);
   return `<div class="hyp-main">
     <div class="row" style="gap:10px;align-items:center">${levelBadge(h)}<span class="panel-note">окно ${esc(h.analysisWindow?.from || '')} — ${esc(h.analysisWindow?.to || '')} · признаки сохраняются ${h.persistenceDays || 0} дн.</span></div>
     <h2 class="hyp-title">${esc(h.title)}</h2>
     <p class="hyp-verdict">${esc(h.verdict)}</p>
     <div class="hyp-grid">
-      <div><div class="panel-kicker">Доказательства</div>${EvidenceStack(h)}</div>
+      <div><div class="panel-kicker">Доказательства</div>${evidence}</div>
       <div>
         ${h.alternatives?.length ? `<div class="panel-kicker">Возможные альтернативные объяснения</div><ul class="alt-list">${h.alternatives.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
         ${linkChips(h.links)}
-        <details class="method" style="margin-top:14px"><summary class="btn ghost">Как рассчитано</summary><div class="air-note" style="margin-top:8px">${esc(h.method || '')}<br><b>Ограничения:</b> ${esc((h.limitations || []).join('; '))}. Версия движка ${esc(sys?.engineVersion || '')}.</div></details>
+        ${MethodDetails('Как рассчитано', `${esc(h.method || '')}<br><b>Ограничения:</b> ${esc((h.limitations || []).join('; '))}. Версия движка ${esc(sys?.engineVersion || '')}.`)}
       </div>
     </div>
   </div>`;
@@ -144,7 +163,7 @@ function domainGrid(domains) {
       <div class="domain-dir">${esc(d.directionText)}${d.durationDays ? ` · ${d.durationDays} дн.` : ''}</div>
       <div class="domain-meta">${d.availability ? `z ${d.deviationZ != null ? (d.deviationZ > 0 ? '+' : '') + fmt(d.deviationZ, 2) : '—'}${rangeTxt ? ' · ' + rangeTxt : ''}` : 'недоступно'}</div>
       <div class="domain-note">${esc(d.level1)}</div>
-      <details class="method"><summary>Как рассчитано</summary><div class="air-note">${esc(d.method)}</div></details>
+      ${MethodDetails('Как рассчитано', esc(d.method))}
       ${d.components?.length ? `<div class="domain-comps">${d.components.map((c) => `<span class="mono">${esc(c.title)}: ${c.available ? esc(evValue({ ...c, key: c.key })) : '—'}${c.z != null ? ` · z ${c.z > 0 ? '+' : ''}${fmt(c.z, 1)}` : ''}</span>`).join('')}</div>` : ''}
     </div>`;
   }).join('')}</div>`;
@@ -155,7 +174,7 @@ function analogsBlock(analogs) {
   const axes = ANALOG_AXES.filter((a) => (analogs.dimKeys || Object.keys(analogs.current || {})).includes(a.key));
   const radarSeries = [];
   if (analogs.current) radarSeries.push({ label: 'Текущее окно', values: analogs.current });
-  analogs.items.slice(0, 2).forEach((it, i) => { if (it.candidate) radarSeries.push({ label: `${it.start.split('-').reverse().join('.')} — ${it.end.split('-').reverse().join('.')} · сходство ${Math.round(it.similarity * 100)}%`, values: it.candidate }); });
+  analogs.items.slice(0, 2).forEach((it) => { if (it.candidate) radarSeries.push({ label: `${it.start.split('-').reverse().join('.')} — ${it.end.split('-').reverse().join('.')} · сходство ${Math.round(it.similarity * 100)}%`, values: it.candidate }); });
   const radarHtml = radarSeries.length ? `<div class="air-note" style="margin-bottom:6px">Профиль состояния: средние z-отклонения за окно по доступным сигналам; текущее окно — сплошной контур, исторические аналоги — пунктир/точки. Это сходство, не прогноз.</div>
     <div class="chart-wrap">${C.echoRadar({ axes, series: radarSeries, width: 540, height: 440 })}</div>
     <div class="panel-foot">${esc(analogs.method || '')}</div>` : '';
@@ -179,7 +198,7 @@ function qualityTable(ql, limit = 12) {
     { key: 'longestGapDays', label: 'Макс. пропуск, дн.', num: true, render: (r) => r.longestGapDays ?? '—' },
     { key: 'frequencyChangePct', label: 'Δ частоты', num: true, render: (r) => r.frequencyChangePct == null ? '—' : `${r.frequencyChangePct > 0 ? '+' : ''}${fmt(r.frequencyChangePct, 0)}%` },
     { key: 'sourceOverlaps', label: 'Пересеч.', num: true, render: (r) => r.sourceOverlaps || 0 },
-  ], rows, { foot: `${(ql.notes || []).join(' ')} Показано ${rows.length} из ${ql.items.length} метрик; источники: ${esc(rows.map((r) => (r.sources || []).slice(0, 1).join('')).filter(Boolean).slice(0, 4).join(', '))}.` });
+  ], rows, { foot: `${(ql.notes || []).join(' ')} Показано ${rows.length} из ${ql.items.length} метрик.` });
 }
 function sectionNumber(n, title) { return `<div class="section-divider"><span class="mono">${String(n).padStart(2, '0')}</span><span class="mono">${esc(title)}</span><span class="line"></span></div>`; }
 function formatDerived(it) {
@@ -192,7 +211,6 @@ function formatDerived(it) {
   if (u === 'z' || u === 'Δz' || u === 'r') return `${it.value > 0 ? '+' : ''}${fmt(it.value, 2)}${u === 'Δz' ? ' z' : ''}`;
   if (u.includes('/ 30 дн.')) return `${it.value > 0 ? '+' : ''}${fmt(it.value, 2)} ${u}`;
   if (u === '×' || u === '× ' || u === '×') return `${fmt(it.value, 2)}×`;
-  if (u === '×') return `${fmt(it.value, 2)}×`;
   return `${it.value > 0 && ['z', 'Δz'].includes(u) ? '+' : ''}${fmt(it.value, Math.abs(it.value) >= 100 ? 0 : Math.abs(it.value) >= 10 ? 1 : 2)}${u ? ' ' + u : ''}`;
 }
 function derivedGrid(items) {
@@ -208,112 +226,308 @@ function missingPanel(sys, title, kicker) {
   return Panel({ title, kicker, body: EmptyState('Недостаточно данных для этого блока', 'Блок появится при наличии исходных измерений за выбранный период') });
 }
 
+/* ================= Domain composition helpers (spec §5) ================= */
+function domainValue(d) {
+  if (d.value == null) return { v: '—', u: '' };
+  if (d.key === 'recovery') return { v: fmt(d.value, 0), u: '/ 100' };
+  if (d.key === 'sleep') return { v: hourMin(d.value), u: 'ч:мм' };
+  if (d.key === 'regularity') return { v: hourMin(d.value), u: 'ч:мм разброс' };
+  if (d.key === 'stability') return { v: fmt(d.value, 1), u: '% CV' };
+  if (d.key === 'load') return { v: fmtInt(d.value), u: d.unit || 'шагов/день' };
+  if (d.key === 'cardiovascular') return { v: fmt(d.value, 0), u: 'bpm' };
+  if (d.key === 'respiratory') return { v: fmt(d.value, 1), u: 'вд/мин' };
+  return { v: fmt(d.value, 1), u: d.unit || '' };
+}
 
-/* ================= 01 Overview ================= */
+function domainHuman(d) {
+  if (!d.availability) return 'Недостаточно измерений для вывода в этом периоде.';
+  if (d.key === 'recovery') return d.level1;
+  if (d.key === 'cardiovascular') return d.level1;
+  if (d.key === 'sleep') return `Сон в среднем ${H.humanDuration(d.value)} — ${d.directionText}. Значение ${H.rangePhrase(d.value, d.baseline, { nd: 0, unit: 'мин' })}.`;
+  if (d.key === 'load') return `В среднем ${fmtInt(d.value)} шагов в день — ${d.directionText}. Направление — ${H.zPhrase(d.deviationZ)}.`;
+  if (d.key === 'regularity') return d.level1;
+  if (d.key === 'stability') return `Относительный разброс HRV составляет ${fmt(d.value, 1)}% — ${d.directionText}. Это сравнение изменчивости с вашей прошлой неделей, не медицинская оценка.`;
+  if (d.key === 'respiratory') return `Частота дыхания ${fmt(d.value, 1)} вд/мин — ${d.directionText}. Значение ${H.rangePhrase(d.value, d.baseline, { nd: 1, unit: 'вд/мин' })}.`;
+  return d.level1 || '';
+}
+
+function domainConfidence(d) {
+  if (d.key === 'regularity') {
+    if (!d.baseline) return { level: 'нет базы', text: 'Пока недостаточно ночей для оценки регулярности.' };
+    const n = d.baseline.n;
+    return { level: n >= 20 ? 'высокая' : n >= 12 ? 'средняя' : 'низкая', text: `${n >= 20 ? 'Высокая' : n >= 12 ? 'Средняя' : 'Низкая'} опора: ${n} ночей в базе до окна.` };
+  }
+  if (d.key === 'stability') {
+    const comps = (d.components || []).filter((c) => c.available).length;
+    return { level: comps >= 2 ? 'средняя' : 'низкая', text: `Опора: ${comps} из 3 показателей изменчивости рассчитаны.` };
+  }
+  if (d.baseline?.n != null) {
+    const n = d.baseline.n;
+    const level = n >= 20 ? 'высокая' : n >= 12 ? 'средняя' : 'низкая';
+    return { level, text: `${level === 'высокая' ? 'Высокая' : level === 'средняя' ? 'Средняя' : 'Низкая'} опора: ${n} измерений в базе 28 дн.` };
+  }
+  return H.baselineConfidence(d.baseline);
+}
+
+function domainComponentsHtml(d) {
+  if (!d.components?.length) return '';
+  return `<div class="domain-comps">${d.components.map((c) => `<span class="mono">${esc(c.title)}: ${c.available ? esc(evValue({ ...c, key: c.key })) : '—'}${c.z != null ? ` · z ${c.z > 0 ? '+' : ''}${fmt(c.z, 1)} — ${esc(H.zShort(c.z))}` : ''}</span>`).join('')}</div>`;
+}
+
+function domainCard(d, vizHtml, extraFoot = '') {
+  if (!d) return '';
+  const val = domainValue(d);
+  const conf = domainConfidence(d);
+  return `<section class="panel domain-card" data-domain="${esc(d.key)}">
+    <div class="domain-card-head">
+      <span class="domain-card-title">${esc(d.title)}</span>
+      <span class="trend-glyph" title="${esc(d.directionText)}"><span aria-hidden="true">${dirArrow(d.direction)}</span>${esc(d.directionText)}</span>
+    </div>
+    <div class="domain-card-value"><span class="v">${val.v}</span><span class="u">${esc(val.u)}</span></div>
+    <p class="domain-card-human">${esc(domainHuman(d))}</p>
+    <div class="domain-card-viz">${vizHtml}</div>
+    <div class="domain-card-foot">
+      ${extraFoot}
+      ${domainComponentsHtml(d)}
+      ${d.availability ? '' : '<div class="air-note">Нет достаточных данных для этого домена.</div>'}
+      ${MethodDetails('Как рассчитано', `${esc(d.method || '')}${d.baselineMethod ? ` ${esc(d.baselineMethod)}.` : ''} ${esc(H.CAUTION_STAT)}`)}
+      <div class="confidence"><span>Достоверность</span><b>${esc(conf.text)}</b></div>
+    </div>
+  </section>`;
+}
+
+/* ---------- 01 Overview ---------- */
 export async function overviewPage({ q }) {
   const { from, to } = period(q, 30);
-  const [ov, sys, tl] = await Promise.all([
+  const [ov, sys, tl, sl, act, resp, rec] = await Promise.all([
     api(`/api/overview?from=${from}&to=${to}`),
     api(`/api/system?from=${from}&to=${to}`).catch((e) => ({ error: e.message })),
     api(`/api/timeline?from=${from}&to=${to}`).catch(() => ({ events: [] })),
+    api(`/api/sleep?from=${from}&to=${to}`).catch(() => ({ nights: [], totals: {} })),
+    api(`/api/activity?from=${from}&to=${to}`).catch(() => ({ days: [], hourly: [] })),
+    api(`/api/respiratory?from=${from}&to=${to}`).catch(() => ({ metrics: {}, oxygenDots: [] })),
+    api(`/api/recovery?from=${from}&to=${to}`).catch(() => ({ components: [] })),
   ]);
   if (ov.empty || !ov.dataset) return onboarding();
-  const rec = ov.recovery;
-  const state = sys.state || {};
-  const rpt = sys.report || {};
+
+  const domains = sys.domains || [];
+  const byKey = Object.fromEntries(domains.map((d) => [d.key, d]));
+  const recD = byKey.recovery, heartD = byKey.cardiovascular, sleepD = byKey.sleep, loadD = byKey.load,
+    regD = byKey.regularity, stabD = byKey.stability, respD = byKey.respiratory;
   const mainH = sys.hypotheses?.main;
   const triggered = sys.hypotheses?.triggered || [];
   const others = triggered.filter((h) => h.id !== mainH?.id);
-  const domains = sys.domains || [];
+  const state = sys.state || {};
+  const rpt = sys.report || {};
   const seismo = sys.seismograph || { tracks: [], episodes: [], days: [] };
   const river = sys.river || { days: [] };
-  const secRec = sys.sections?.recovery?.items || [];
   const quality = sys.quality || { items: [], notes: [], totalDays: 0 };
+  const nights = sl.nights || [];
+  const lastNightDate = nights.length ? nights[nights.length - 1].date : null;
+  let nightDetail = null;
+  if (lastNightDate) nightDetail = await api(`/api/sleep/night?date=${lastNightDate}`).catch(() => null);
 
-  const cardConf = {
-    steps: { title: 'Шаги', unit: 'в день', kind: 'int', nd: 0, sparkUnit: 'шагов', sparkNd: 0 },
-    restingHeartRate: { title: 'Пульс в покое', unit: 'bpm', kind: 'num', nd: 0, sparkNd: 0 },
-    hrv: { title: 'HRV SDNN', unit: 'мс', kind: 'num', nd: 1, sparkUnit: 'мс', sparkNd: 1 },
-    sleep: { title: 'Сон', unit: '', kind: 'duration', nd: 0, sparkUnit: 'мин', sparkNd: 0 },
-    activeEnergy: { title: 'Активная энергия', unit: 'ккал/день', kind: 'num', nd: 0, sparkUnit: 'ккал', sparkNd: 0 },
-    respiratoryRate: { title: 'Частота дыхания', unit: 'вд/мин', kind: 'num', nd: 1, sparkUnit: 'вд/мин', sparkNd: 1 },
-  };
-  const cardsHtml = ov.cards.map((c) => {
-    const cf = cardConf[c.slug] || { title: c.title, unit: c.unit, nd: 1 };
-    return MetricCard({
-      title: cf.title, value: c.value, unit: cf.unit, nd: cf.nd, kind: cf.kind || 'num',
-      deltaPct: c.deltaPct, invert: c.slug === 'restingHeartRate' || c.slug === 'respiratoryRate',
-      spark: c.series, sparkUnit: cf.sparkUnit || cf.unit, sparkNd: cf.sparkNd ?? cf.nd,
-      coverage: coverageText(c),
-      href: { steps: '/activity', restingHeartRate: '/cardiovascular', hrv: '/cardiovascular', sleep: '/sleep', activeEnergy: '/activity', respiratoryRate: '/respiratory' }[c.slug] || null,
-    });
-  }).join('');
+  const riverDays = river.days || [];
+  const last30 = riverDays.slice(-30);
+  const ser = (key) => last30.map((d) => ({ bucket: d.bucket, value: d[key] }));
+  const sleepMidSeries = nights.map((n) => {
+    const b = new Date(n.bedtime), w = new Date(n.wakeTime);
+    const mid = new Date((b.getTime() + w.getTime()) / 2);
+    return { bucket: n.date, value: mid.getHours() * 60 + mid.getMinutes() };
+  });
+
+  /* Reference-style observation band */
+  const recScore = recD?.value ?? rec.score;
+  const recBand = recD?.baseline;
+  const obsTitle = recD?.availability && recD.direction === 'down'
+    ? 'Восстановление ниже привычного уровня'
+    : (recD?.availability && recD.direction === 'up' ? 'Восстановление выше привычного уровня' : (state.headline || 'Текущее состояние'));
+  const obsText = recD?.availability
+    ? `${recD.level1}${mainH ? ' ' + mainH.verdict : ''}`
+    : (state.text || 'Пока недостаточно измерений для сравнения.');
+  const signalCount = mainH ? (mainH.support?.length || 0) : domains.filter((d) => d.availability && Math.abs(d.deviationZ || 0) >= 0.7).length;
+  const levelLabel = mainH?.levelLabel || state.level || 'Наблюдение';
+  const recoverySub = recBand?.median != null
+    ? `медиана ${fmt(recBand.median, 0)} · диапазон ${fmt(recBand.low, 0)}–${fmt(recBand.high, 0)}`
+    : 'персональный диапазон формируется';
+
+  const observation = `<section class="observation-band">
+    <div>
+      <div class="observation-kicker">Главное наблюдение</div>
+      <h2 class="observation-title">${esc(obsTitle)}</h2>
+      <p class="observation-text">${esc(obsText)}</p>
+      <div class="observation-foot">
+        <span>${signalCount} ${signalCount === 1 ? 'сигнал' : signalCount >= 2 && signalCount <= 4 ? 'сигнала' : 'сигналов'}</span>
+        <span class="badge ${mainH && ['sustained', 'repeated'].includes(mainH.level) ? 'solid' : mainH && mainH.level === 'preliminary' ? '' : 'dash'}">${esc(levelLabel)}</span>
+        <span>окно ${esc((sys.analysisWindow?.from || '').split('-').reverse().join('.'))} — ${esc((sys.analysisWindow?.to || '').split('-').reverse().join('.'))}</span>
+      </div>
+    </div>
+    <div class="observation-index">
+      <div class="num">${recScore != null ? fmt(recScore, 0) : '—'}</div>
+      <div class="lbl">Индекс восстановления</div>
+      <div class="sub">${esc(recoverySub)}</div>
+    </div>
+  </section>`;
+
+  /* Six reference-style tiles */
+  const tiles = [
+    { label: 'Сердце', value: heartD?.value != null ? fmt(heartD.value, 0) : '—', unit: 'bpm', human: heartD ? `пульс в покое · ${H.zShort(heartD.valueZ ?? heartD.deviationZ)}` : '', spark: ser('rhr'), href: '/cardiovascular', sparkNd: 0, vt: 'vt-heart' },
+    { label: 'Сон', value: sleepD?.value != null ? hourMin(sleepD.value) : '—', unit: 'часов', human: sleepD ? `${H.zShort(sleepD.deviationZ)} · ${H.humanDuration(sleepD.value)}` : '', spark: ser('sleep'), href: '/sleep', sparkNd: 0, vt: 'vt-sleep' },
+    { label: 'Дыхание', value: respD?.value != null ? fmt(respD.value, 1) : '—', unit: 'вд/мин', human: respD ? H.zShort(respD.deviationZ) : '', spark: resp.metrics?.respiratoryRate?.series || [], href: '/respiratory', sparkNd: 1, vt: 'vt-resp' },
+    { label: 'Нагрузка', value: loadD?.value != null ? fmtInt(loadD.value) : '—', unit: 'шагов/день', human: loadD ? H.zShort(loadD.deviationZ) : '', spark: ser('steps'), href: '/activity', sparkNd: 0, vt: 'vt-load' },
+    { label: 'Регулярность', value: regD?.value != null ? hourMin(regD.value) : '—', unit: 'ч:мм разброс', human: regD ? regD.directionText : '', spark: sleepMidSeries, href: '/sleep', sparkNd: 0, vt: 'vt-regularity' },
+    { label: 'Стабильность', value: stabD?.value != null ? fmt(stabD.value, 1) : '—', unit: '% CV', human: 'разброс HRV', spark: ser('hrv'), href: '/trends', sparkNd: 1, vt: 'vt-stability' },
+  ];
+  const tilesHtml = `<div class="obs-tiles">${tiles.map((t) => ObsTile(t)).join('')}</div>`;
+
+  /* Domain visuals (unique per domain, real data only) */
+  const recGauge = C.instrumentGauge({
+    value: recScore, min: 0, max: 100, unit: '/ 100',
+    marker: recBand?.median ?? null, markerLabel: 'медиана вашей истории',
+    bands: recBand ? [{ from: recBand.low, to: recBand.high }] : [],
+    width: 520, height: 196,
+  });
+  const recViz = `${recGauge}<div class="pattern-caption">Сплошные сегменты — текущий индекс; тонкая дуга — персональный диапазон ${recBand ? `${fmt(recBand.low, 0)}–${fmt(recBand.high, 0)}` : 'формируется'}; пунктир — медиана истории. Экспериментальный индекс SALUS.</div>`;
+
+  const hrvSeries = last30.map((d) => ({ bucket: d.bucket, value: d.hrv }));
+  const rhrSeries = last30.map((d) => ({ bucket: d.bucket, value: d.rhr }));
+  const heartRange = C.personalRange({ value: heartD?.value, baseline: heartD?.baseline, unit: 'bpm', nd: 0, width: 520, height: 104 });
+  const heartRuler = C.deviationRuler({ z: heartD?.valueZ, previous: null, width: 520, height: 72, label: 'Отклонение пульса покоя' });
+  const heartStrips = C.signalStrips({
+    tracks: [
+      { label: 'HRV, мс', unit: 'мс', nd: 1, points: hrvSeries },
+      { label: 'Пульс покоя', unit: 'bpm', nd: 0, points: rhrSeries },
+    ], width: 520, height: 142,
+  });
+  const heartViz = `${heartRange}
+    <div class="pattern-caption">Маркер — пульс покоя ${fmt(heartD?.value, 0)} bpm; полоса — обычный диапазон; пунктир — медиана 28 дн.</div>
+    <div style="margin-top:8px">${heartRuler}</div>
+    <div class="pattern-caption">Штриховая шкала — отклонение пульса покоя (z ${heartD?.valueZ != null ? (heartD.valueZ > 0 ? '+' : '') + fmt(heartD.valueZ, 2) : '—'}); направление домена — составное (HRV и пульс).</div>
+    <div style="margin-top:10px">${heartStrips}</div>
+    <div class="pattern-caption">HRV и пульс покоя на общей временной оси (последние 30 дн.), каждая дорожка в своём масштабе.</div>`;
+
+  const sleepTarget = sl.sleepTargetMin ?? ov.settings?.sleepTargetMin ?? 480;
+  const sleepBand = C.volumeScale({ value: sleepD?.value, target: sleepTarget, max: Math.max(600, sleepTarget + 120), unit: 'мин', width: 520, height: 86, label: 'Полосовая шкала продолжительности сна' });
+  const eff = sl.totals?.avgEfficiencyPct;
+  const effBullet = C.bulletChart({ value: eff, target: 85, max: 100, title: `Эффективность сна · среднее за период (${nights.length} ночей)`, unit: '%', width: 520, height: 88 });
+  const sleepViz = `${sleepBand}<div class="pattern-caption">Сплошные сегменты — средняя длительность ${sleepD?.value != null ? H.humanDuration(sleepD.value) : '—'}; пунктир — ваша цель ${H.humanDuration(sleepTarget)}. Ночные эпизоды: ${nights.length}.</div>
+    <div style="margin-top:10px">${effBullet}</div>
+    <div class="pattern-caption">Эффективность = сон / время в постели × 100. Паузы между эпизодами сна не считаются временем в постели. Ориентир 85% — отображение, не норма.</div>`;
+
+  const avgSteps = act.avgDaily?.steps ?? loadD?.value;
+  const loadVolume = C.volumeScale({ value: avgSteps, max: 14000, unit: 'шагов/день', width: 520, height: 86, label: 'Шкала объёма активности' });
+  const loadHours = C.hourDistribution({ hourly: act.hourly || [], unit: 'шагов', width: 520, height: 112 });
+  const loadViz = `${loadVolume}<div class="pattern-caption">Средние шаги в день: ${avgSteps != null ? fmtInt(avgSteps) : '—'}; шкала 0–14 000 шагов.</div>
+    <div style="margin-top:10px">${loadHours}</div>
+    <div class="pattern-caption">Среднее движение по часам суток за период; тёмные столбцы — ночные часы.</div>`;
+
+  const regDial = C.radialClock({ data: act.hourly || [], width: 440, height: 440, unit: 'шагов', centerValue: fmtCompact(avgSteps), centerLabel: 'шагов в среднем/день' });
+  const regBands = C.sleepTimingBands({ nights, width: 440, height: 150 });
+  const regViz = `<div style="max-width:300px;margin:0 auto 8px">${regDial}</div>
+    <div class="pattern-caption">Радиальный циферблат: средние шаги по часам суток (угол — время).</div>
+    <div style="margin-top:10px">${regBands}</div>
+    <div class="pattern-caption">Распределение времени сна: строка — ночь, ось 18:00 → 18:00, деление внутри полосы — середина окна сна.</div>`;
+
+  const stabilityBars = (stabD?.components || []).filter((c) => c.available).map((c) => {
+    const ratio = c.ratio != null ? c.ratio : null;
+    const pct = ratio != null ? Math.min(100, Math.max(0, (ratio / 1.5) * 100)) : 0;
+    return `<div style="margin-bottom:8px"><div class="metric-meta" style="justify-content:space-between;margin-top:0"><span>${esc(c.title)}</span><span class="mono">${fmt(c.value, 1)}%${ratio != null ? ` · к базе ×${fmt(ratio, 2)}` : ''}</span></div><div style="height:5px;background:var(--surface-raised);border:1px solid var(--border);margin-top:4px"><div style="height:100%;width:${pct.toFixed(0)}%;background:var(--data-1)"></div></div></div>`;
+  }).join('') || '<span class="air-note">Недостаточно измерений для оценки изменчивости.</span>';
+  const hrvVals = last30.map((d) => d.hrv);
+  const stabilityViz = `${stabilityBars}<div class="pattern-caption">Полоса — CV HRV / пульса / сна относительно базы; 100% шкалы ≈ ×1,5 к базе.</div>
+    <div style="margin-top:8px">${C.distributionFingerprint({ values: hrvVals, median: medianOf(hrvVals), unit: 'мс', width: 440, height: 112, nd: 1 })}</div>
+    <div class="pattern-caption">Отпечаток распределения HRV за 30 дн.: столбцы — гистограмма, пунктир — медиана, насечки — отдельные измерения.</div>`;
+
+  const rrViz = C.personalRange({ value: respD?.value, baseline: respD?.baseline, unit: 'вд/мин', nd: 1, width: 440, height: 104 });
+  const spo2dots = (resp.oxygenDots || []).slice(-120);
+  const respViz = `${rrViz}<div class="pattern-caption">Маркер — частота дыхания ${respD?.value != null ? fmt(respD.value, 1) : '—'} вд/мин; полоса — обычный диапазон.</div>
+    <div style="margin-top:10px">${spo2dots.length ? C.dotPlot({ points: spo2dots, unit: '%', height: 120, width: 440, nd: 1, label: 'Насыщение кислородом' }) : ''}</div>
+    <div class="pattern-caption">SpO₂: отдельные ночные измерения (${spo2dots.length} точек), без интерполяции и непрерывной линии.</div>`;
+
+  const domainCards = [
+    { d: recD, viz: recViz, cls: 'col-6' },
+    { d: heartD, viz: heartViz, cls: 'col-6' },
+    { d: sleepD, viz: sleepViz, cls: 'col-6' },
+    { d: loadD, viz: loadViz, cls: 'col-6' },
+    { d: regD, viz: regViz, cls: 'col-4' },
+    { d: stabD, viz: stabilityViz, cls: 'col-4' },
+    { d: respD, viz: respViz, cls: 'col-4' },
+  ].filter((x) => x.d).map((x) => `<div class="${x.cls}">${domainCard(x.d, x.viz)}</div>`).join('');
+
+  /* Research cards */
+  const mainResearch = mainH ? ResearchCard({
+    h: mainH, sys, isMain: true,
+    evidenceHtml: EvidenceStack(mainH),
+    linksHtml: linkChips(mainH.links),
+  }) : Panel({ title: 'Гипотеза не сформирована', body: `<p class="human-line">${esc(state.text || 'В окне анализа нет проверяемых объяснений.')}</p>` });
+
+  const othersHtml = others.length ? others.map((h) => ResearchCard({
+    h, sys, isMain: false,
+    evidenceHtml: EvidenceStack(h, { compact: true }),
+    linksHtml: linkChips(h.links),
+  })).join('') : EmptyState('Дополнительных подтверждённых гипотез нет', 'Остальные проверяемые объяснения не набрали минимального числа признаков в окне анализа');
+
+  /* Decomposition */
+  const decomp = rec.components?.length
+    ? (() => {
+        const comps = rec.components.map((c) => ({ key: c.key, label: c.label, contribution: c.contribution, available: c.available, z: c.z, weight: c.weight }));
+        return `<div>${C.waterfall({ base: rec.base ?? 50, components: comps, score: rec.score, width: 520, height: 280 })}</div>
+          <div class="panel-foot">Вклад компонентов: ${comps.map((c) => `${esc(c.label)} ${c.contribution != null ? (c.contribution > 0 ? '+' : '') + fmt(c.contribution, 1) : '—'}`).join(' · ')}.</div>`;
+      })()
+    : EmptyState('Декомпозиция недоступна', 'Недостаточно компонентов для разложения индекса');
+
+  /* Human-readable key facts */
+  const facts = [];
+  if (mainH) facts.push(`Главное наблюдение: ${mainH.title.toLowerCase()} — ${(H.LEVEL_HUMAN[mainH.level] || mainH.levelLabel)}. ${H.levelExplanation(mainH)}`);
+  for (const d of [recD, heartD, sleepD, loadD, regD, stabD, respD].filter(Boolean)) {
+    if (d.availability && d.deviationZ != null) facts.push(`${d.title}: ${domainHuman(d)}`);
+  }
+  const factsHtml = facts.length ? `<ul class="human-list">${facts.slice(0, 7).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
+  const limitations = [];
+  for (const d of domains) {
+    if (d.availability && d.baseline?.n != null && d.baseline.n < 14) limitations.push(`${d.title}: малая база (n = ${d.baseline.n}) — вывод предварительный.`);
+  }
+  if (quality.notes?.length) limitations.push(...quality.notes);
+  limitations.push('Все выводы — статистические наблюдения SALUS, не медицинские диагнозы.');
 
   const events = (tl.events || []).slice(0, 8).map((e) => `<div class="tl-item"><span class="mono muted" style="font-size:10px;min-width:76px">${esc((e.ts || '').slice(0, 16).replace('T', ' '))}</span><span class="badge">${esc(e.kind === 'workout' ? 'Тренировка' : e.kind === 'sleep' ? 'Сон' : 'Измерение')}</span><span>${e.href ? `<a href="${e.href}">${esc(e.title)}</a>` : esc(e.title)}</span><span class="muted">${esc(e.subtitle || '')}</span></div>`).join('');
   const episodesHtml = (seismo.episodes || []).slice(-6).reverse().map((ep) => `<div class="metric-inline"><span class="name">${esc(ep.start.split('-').reverse().join('.'))} — ${esc(ep.end.split('-').reverse().join('.'))}</span><span class="val">${ep.days} дн.<small>${esc(ep.metrics.join(', '))}</small></span></div>`).join('') || EmptyState('Совместных эпизодов не выявлено', 'Не было дней хотя бы с двумя сигналами вне диапазона |z| ≥ 1');
 
-  const recItems = secRec.slice(0, 5).map((it) => `<div class="metric-inline"><span class="name">${esc(it.label)}</span><span class="val">${it.available && it.value != null ? esc(String(it.value)) : '—'}<small>${esc(it.unit || '')}</small></span></div>`).join('');
-
   return `${SectionHeader({
-    index: '01', title: 'Обзор', en: 'Overview',
-    lead: 'Аналитический центр SALUS: что происходит с организмом, что изменилось относительно привычного и какие факторы связаны с изменениями.',
+    index: '01', title: 'Состояние организма', en: 'Physiological State',
+    lead: 'Персональный физиологический профиль: что происходит, что изменилось и насколько можно доверять наблюдению.',
     side: headSideRange(from, to, `окно анализа ${esc((sys.analysisWindow?.from || '—').split('-').reverse().join('.'))} — ${esc((sys.analysisWindow?.to || '—').split('-').reverse().join('.'))}`),
   })}
-  ${sys.error ? `<div class="state-block error" style="margin-bottom:20px"><span class="state-title">Аналитическое ядро недоступно</span><span>${esc(sys.error)}</span></div>` : ''}
+  ${sys.error ? `<div class="state-block error" style="margin-bottom:18px"><span class="state-title">Аналитическое ядро недоступно</span><span>${esc(sys.error)}</span></div>` : ''}
+  ${observation}
+  ${tilesHtml}
 
-  <section class="state-hero">
-    <div class="page-kicker">01 · Текущее состояние</div>
-    <div class="state-grid">
-      <div>
-        <div class="row" style="gap:10px;align-items:center"><span class="badge ${state.direction === 'attention' ? 'solid' : state.direction === 'watch' ? '' : 'dash'}">${esc(state.direction === 'attention' ? 'требует внимания' : state.direction === 'watch' ? 'наблюдение' : state.direction === 'stable' ? 'стабильно' : 'недостаточно данных')}</span><span class="panel-note">${esc(state.level || '')} · на ${esc((state.asOf || '').split('-').reverse().join('.'))}</span></div>
-        <h2 class="state-headline">${esc(state.headline || '—')}</h2>
-        <p class="state-text">${esc(state.text || '')}</p>
-      </div>
-      <div class="state-side">
-        ${(rpt.changes || []).slice(0, 4).map((c) => `<div class="metric-inline"><span class="name">${esc(c.title)}</span><span class="val">${esc(c.directionText)} <small>z ${c.z != null ? (c.z > 0 ? '+' : '') + fmt(c.z, 1) : '—'}</small></span></div>`).join('') || '<span class="air-note">Существенных изменений не выявлено.</span>'}
-      </div>
-    </div>
-    <div class="air-note" style="margin-top:12px">Окно анализа — последние ${sys.analysisWindow?.days || 7} дн. периода (${esc(sys.analysisWindow?.from || '')} — ${esc(sys.analysisWindow?.to || '')}). База — ${sys.baselineWindow?.days || 28} дн. до окна (${esc(sys.baselineWindow?.from || '')} — ${esc(sys.baselineWindow?.to || '')}), исключая оцениваемый период. Движок SALUS v${esc(sys.engineVersion || '2.0')}.</div>
-  </section>
+  <div class="grid loose" style="margin-top:24px">
+    <div class="col-12">${sectionNumber(1, 'Факторы состояния · физиологические домены')}</div>
+    ${domainCards}
 
-  <div class="grid loose">
     <div class="col-7">
       ${Panel({
-        title: 'Атлас состояния человека', kicker: '02 · Атлас физиологических отклонений', note: '7-дневное среднее относительно персональной медианы (z). Не медицинская оценка.',
+        title: 'Атлас состояния человека', kicker: '02 · Профиль отклонений', note: '7-дневное среднее относительно персональной медианы (z). Не медицинская оценка.',
         body: `<div class="atlas-svg-wrap">${C.humanStateAtlas({ domains: ov.atlas || [] })}</div>`,
         foot: `Длина сектора пропорциональна |z|; пунктир — недостаточно истории. Источники: ${esc((ov.coverage?.sources || []).slice(0, 4).join(', ') || '—')}. Последняя запись: ${esc((ov.coverage?.lastRecordAt || '—').replace('T', ' ').slice(0, 16))}.`,
       })}
     </div>
     <div class="col-5 stack">
-      ${RecoveryHero(rec)}
       ${Panel({
         title: 'Отпечаток отклонений', kicker: 'Текущий период к предыдущему · z',
         note: `текущий ${esc(sys.fingerprint?.currentWindow?.from || '')} — ${esc(sys.fingerprint?.currentWindow?.to || '')}; предыдущий ${esc(sys.fingerprint?.previousWindow?.from || '')} — ${esc(sys.fingerprint?.previousWindow?.to || '')}`,
         body: C.deviationFingerprint({ axes: sys.fingerprint?.axes || [], width: 560 }),
         foot: 'Сплошная полоса — текущее отклонение (штриховка — ниже базы), маркер — предыдущий равный период. Полоса ±1σ — обычный диапазон.',
       })}
+      ${Panel({ title: 'Что это значит', kicker: 'Понятным языком', body: factsHtml || EmptyState('Нет сравнимых данных'), foot: 'Статистическое отклонение показывает положение относительно вашей личной истории, а не диагноз.' })}
     </div>
 
-    <div class="col-12">${sectionNumber(3, 'Главная аналитическая гипотеза')}</div>
-    <div class="col-12">
-      ${Panel({
-        title: mainH ? mainH.title : (state.headline || 'Гипотеза не сформирована'), kicker: '03 · Главная гипотеза',
-        note: mainH ? `Уровень доказательности: ${mainH.levelLabel}` : 'Проверяемые объяснения строятся по правилам из z-отклонений и последовательностей дней',
-        body: HypothesisMain(mainH, sys),
-        headExtra: mainH ? `<a class="btn ghost" href="/reports">Полный отчёт →</a>` : '',
-        foot: mainH ? `Период гипотезы: ${esc(mainH.period?.from || '')} — ${esc(mainH.period?.to || '')}. ${esc(mainH.verdict)}` : '',
-      })}
-    </div>
+    <div class="col-12">${sectionNumber(2, 'Аналитические гипотезы · Research Cards')}</div>
+    <div class="col-12">${mainResearch}</div>
+    <div class="col-12 grid">${others.map((h) => `<div class="col-6">${ResearchCard({ h, sys, isMain: false, evidenceHtml: EvidenceStack(h, { compact: true }), linksHtml: linkChips(h.links) })}</div>`).join('') || `<div class="col-12">${EmptyState('Дополнительных подтверждённых гипотез нет', 'Остальные проверяемые объяснения не набрали минимального числа признаков в окне анализа')}</div>`}</div>
 
-    <div class="col-12">${sectionNumber(4, 'Факторы изменения состояния · многомерный профиль')}</div>
-    <div class="col-12">
-      ${Panel({
-        title: 'Профиль физиологических доменов', kicker: '04 · Факторы', note: 'Отдельные измерения без единого искусственного балла: направление, длительность, личный диапазон и доступность данных.',
-        body: domainGrid(domains),
-        foot: 'Направление — по 7-дневному окну относительно 28-дневной базы до окна. Для каждого домена доступны компоненты и описание метода.',
-      })}
-    </div>
-
+    <div class="col-12">${sectionNumber(3, 'Согласованность сигналов')}</div>
     <div class="col-8">
       ${Panel({
         title: 'Физиологический сейсмограф', kicker: '05 · Согласованность сигналов', note: 'Нормализованные дневные z-отклонения (каждый день против предыдущей 28-дневной базы). Тень — эпизоды, где ≥ 2 сигнала вышли за |z| ≥ 1.',
@@ -321,60 +535,48 @@ export async function overviewPage({ q }) {
         foot: ChartLegend([{ label: 'выше базы (сплошной)', sw: 's1' }, { label: 'ниже базы (штриховка)', sw: 's2' }, { label: 'тень — совместное отклонение', sw: 's3' }]) + ` ${esc(seismo.method || '')}`,
       })}
     </div>
-    <div class="col-4">
+    <div class="col-4 stack">
       ${Panel({ title: 'Эпизоды совместных отклонений', kicker: 'Совпадение во времени', body: episodesHtml, foot: 'Эпизод — последовательные дни с ≥ 2 сигналами вне обычного диапазона. Совпадение не доказывает причинность.' })}
-      ${Panel({ title: 'Связанные данные', kicker: 'Сквозные связи', cls: 'mt-16', body: '<div class="chip-row"><a class="chip" href="/cardiovascular">Сердце → сон, активность</a><a class="chip" href="/sleep">Сон → HRV, пульс</a><a class="chip" href="/recovery">Восстановление → нагрузка</a><a class="chip" href="/correlations">Связи показателей</a></div>' })}
+      ${Panel({ title: 'Связанные данные', kicker: 'Сквозные связи', body: '<div class="chip-row"><a class="chip" href="/cardiovascular">Сердце → сон, активность</a><a class="chip" href="/sleep">Сон → HRV, пульс</a><a class="chip" href="/recovery">Восстановление → нагрузка</a><a class="chip" href="/correlations">Связи показателей</a></div>' })}
     </div>
 
-    <div class="col-8">
+    <div class="col-12">${sectionNumber(4, 'Восстановление и нагрузка')}</div>
+    <div class="col-5">
+      ${Panel({ title: 'Декомпозиция индекса восстановления', kicker: 'Водопад · вклад компонентов', note: `Формула: ${esc(rec.formula || '—')}`, body: decomp, foot: rec.caveat || '' })}
+    </div>
+    <div class="col-7">
       ${Panel({
-        title: 'Recovery River', kicker: '06 · Динамика восстановления', note: 'Нагрузка, сон, HRV, пульс покоя и расчётное восстановление на общей временной оси (каждый слой масштабируется отдельно).',
-        body: C.recoveryRiver({ days: river.days || [], width: 980, height: 340 }),
+        title: 'Recovery River', kicker: 'Многослойная временная композиция', note: 'Нагрузка, сон, HRV, пульс покоя и расчётное восстановление на общей временной оси (каждый слой масштабируется отдельно).',
+        body: C.recoveryRiver({ days: river.days || [], width: 700, height: 340 }),
         foot: `Индекс восстановления — экспериментальный SALUS v${esc(sys.recovery?.version || '1.0')}: ${esc(sys.recovery?.formula || '')}. ${esc(river.method || '')}`,
       })}
     </div>
-    <div class="col-4">
-      ${Panel({ title: 'Производные метрики восстановления', kicker: 'Нагрузка и восстановление', body: recItems, foot: 'Формулы и минимальные выборки — в разделе «Восстановление» и design/PHYSIOLOGICAL_ENGINE.md.' })}
-    </div>
 
+    <div class="col-12">${sectionNumber(5, 'Контекст и данные')}</div>
     <div class="col-7">
-      ${Panel({ title: 'Сквозная хронология', kicker: '07 · Последние события организма', headExtra: `<a class="btn ghost" href="/timeline">Вся хронология →</a>`, body: events ? `<div class="tl-items">${events}</div>` : EmptyState('Событий за период нет'), foot: 'Тренировки, ночи сна и ключевые измерения; подробная хронология с эпизодами и заметками — в разделе «Хронология».' })}
+      ${Panel({ title: 'Сквозная хронология', kicker: 'Последние события организма', headExtra: `<a class="btn ghost" href="/timeline">Вся хронология →</a>`, body: events ? `<div class="tl-items">${events}</div>` : EmptyState('Событий за период нет'), foot: 'Тренировки, ночи сна и ключевые измерения; подробная хронология с эпизодами и заметками — в разделе «Хронология».' })}
     </div>
     <div class="col-5">
-      ${Panel({ title: 'Похожие исторические периоды', kicker: '08 · Historical Echo', body: analogsBlock(sys.analogs), foot: '' })}
+      ${Panel({ title: 'Похожие исторические периоды', kicker: 'Historical Echo', body: analogsBlock(sys.analogs), foot: '' })}
     </div>
-
-    <div class="col-12">${sectionNumber(9, 'Дополнительные наблюдения')}</div>
-    <div class="col-7 stack">
-      ${others.length ? others.map((h) => `<div class="panel compact-hyp">
-        <div class="row between"><div><div class="panel-kicker">Гипотеза ${esc(h.id)}</div><h3 class="panel-title">${esc(h.title)}</h3></div>${levelBadge(h)}</div>
-        <p class="secondary" style="margin:8px 0 0">${esc(h.verdict)}</p>
-        <div class="metric-meta"><span>подтверждает: ${h.support.length}</span><span>противоречит: ${h.contradict.length}</span><span>недостаёт: ${h.missing.length}</span><span>наблюдение ${h.persistenceDays || 0} дн.</span></div>
-        <details class="method" style="margin-top:8px"><summary>Доказательства и метод</summary><div style="margin-top:8px">${EvidenceStack(h)}<div class="air-note" style="margin-top:8px">${esc(h.method || '')}</div></div></details>
-      </div>`).join('') : EmptyState('Дополнительных подтверждённых гипотез нет', 'Остальные проверяемые объяснения не набрали минимального числа признаков в окне анализа')}
-      ${Panel({ title: 'Наблюдения за 7 дней', kicker: 'Факты без интерпретаций', body: InsightBlock(ov.insights) || EmptyState('Нет сравнимых данных') })}
+    <div class="col-7">
+      ${Panel({ title: 'Покрытие по метрикам', kicker: 'Качество и полнота данных', body: qualityTable(quality, 10), foot: '' })}
     </div>
     <div class="col-5 stack">
+      ${Panel({ title: 'Ограничения и достоверность', kicker: 'Что важно учитывать', body: `<ul class="alt-list">${limitations.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`, foot: 'Общее число записей в базе не является показателем качества гипотезы.' })}
+      ${Panel({ title: 'Дни с измерениями', kicker: 'Полнота периода', body: C.dataCoverage({ days: (ov.cards.find((c) => c.slug === 'steps')?.series || []).filter((p) => p.value > 0).map((p) => p.bucket), from, to, width: 520, height: 44 }), foot: 'Колонка — день периода; штриховой пустой — нет записей шагов.' })}
+    </div>
+
+    <div class="col-12">${sectionNumber(6, 'Наблюдения за 7 дней')}</div>
+    <div class="col-7">
+      ${Panel({ title: 'Факты без интерпретаций', kicker: 'Автоматические наблюдения', body: InsightBlock(ov.insights) || EmptyState('Нет сравнимых данных') })}
+    </div>
+    <div class="col-5">
       ${Panel({ title: 'Последние тренировки', kicker: 'Тренировки', headExtra: `<a class="btn ghost" href="/workouts?from=${from}&to=${to}">Все →</a>`, body: DataTable([
         { key: 'date', label: 'Дата' }, { key: 'title', label: 'Тренировка' },
         { key: 'durationMin', label: 'Длит.', num: true, render: (r) => `${Math.round(r.durationMin || 0)} мин` },
         { key: 'avgHeartRate', label: 'Пульс', num: true, render: (r) => r.avgHeartRate != null ? `${Math.round(r.avgHeartRate)}` : '—' },
       ], (ov.recentWorkouts || []).map((w) => ({ ...w, date: (w.start || '').slice(5, 10).split('-').reverse().join('.') })), { rowClass: () => 'clickable', rowAttrs: (r) => `data-href="/workouts/${encodeURIComponent(r.id)}?from=${from}&to=${to}"`, emptyText: 'Тренировок за период нет' }) })}
-    </div>
-
-    <div class="col-12">${sectionNumber(10, 'Основные показатели')}</div>
-    <div class="col-12">
-      <div class="metric-strip six">${cardsHtml}</div>
-      <div class="air-note" style="margin-top:8px">Средние за день (сон — средняя длительность ночи), дельта — к предыдущему равному периоду. Пропуск измерения отображается как «—», не ноль.</div>
-    </div>
-
-    <div class="col-12">${sectionNumber(11, 'Качество и полнота данных')}</div>
-    <div class="col-7">
-      ${Panel({ title: 'Покрытие по метрикам', kicker: 'Data quality', body: qualityTable(quality, 10), foot: '' })}
-    </div>
-    <div class="col-5 stack">
-      ${Panel({ title: 'Дни с измерениями', kicker: 'Полнота периода', body: C.dataCoverage({ days: (ov.cards.find((c) => c.slug === 'steps')?.series || []).filter((p) => p.value > 0).map((p) => p.bucket), from, to, width: 520, height: 44 }), foot: 'Колонка — день периода; штриховой пустой — нет записей шагов.' })}
-      ${Panel({ title: 'Как читать качество', kicker: 'Ограничения доказательной базы', body: `<div class="air-note">${(quality.notes || []).map(esc).join('<br>')}<br>Общее число записей в базе (${fmtInt(ov.dataset.records || 0)}) не является показателем качества гипотезы.</div>` })}
     </div>
   </div>`;
 }
@@ -439,12 +641,29 @@ export async function cardioPage({ q }) {
     date: p.bucket, avg: Math.round(p.value), min: p.min != null ? Math.round(p.min) : '—', max: p.max != null ? Math.round(p.max) : '—', n: p.count,
   }));
 
+  const heartD = (sys?.domains || []).find((d) => d.key === 'cardiovascular');
+  const riverDays = (sys?.river?.days || []).slice(-30);
+  const heartRange = C.personalRange({ value: lastVal(rhr), baseline: heartD?.baseline, unit: 'bpm', nd: 0, width: 520, height: 104 });
+  const heartRuler = C.deviationRuler({ z: heartD?.valueZ, previous: null, width: 520, height: 72 });
+  const heartStrips = C.signalStrips({
+    tracks: [
+      { label: 'HRV, мс', unit: 'мс', nd: 1, points: riverDays.map((d) => ({ bucket: d.bucket, value: d.hrv })) },
+      { label: 'Пульс покоя', unit: 'bpm', nd: 0, points: riverDays.map((d) => ({ bucket: d.bucket, value: d.rhr })) },
+    ], width: 860, height: 142,
+  });
+
   return `${SectionHeader({
     index: '02', title: 'Сердечно-сосудистая система', en: 'Cardiovascular',
     lead: 'Ритм, вариабельность и персональная норма. Показатели приведены в контексте личной истории.',
     side: headSideRange(from, to),
   })}
   <div class="grid loose">
+    <div class="col-6">
+      ${Panel({ title: 'Пульс в покое · персональный диапазон', kicker: 'Personal Range · пульс покоя', note: heartD ? heartD.level1 : '', body: `<div class="domain-card-viz">${heartRange}</div><div style="margin-top:8px">${heartRuler}</div>`, foot: 'Маркер — 7-дневное среднее пульса покоя; полоса — медиана ± 1.4826·MAD за 28 дней. Составная оценка домена описывает HRV и пульс вместе; z пульса показан отдельно. Это не медицинская оценка.' })}
+    </div>
+    <div class="col-6">
+      ${Panel({ title: 'HRV и пульс покоя синхронно', kicker: 'Signal Strips · общая ось', note: 'Последние 30 дней периода; каждая дорожка в собственном масштабе.', body: heartStrips, foot: 'Пропуски не соединяются; полоса на дорожке — персональный диапазон, если он рассчитан.' })}
+    </div>
     <div class="col-8">
       ${ChartPanel({
         title: 'Частота сердечных сокращений', kicker: 'Пульс · дневной диапазон', note: 'Серая полоса — min–max за день, линия — среднее. Пропуски не соединяются.',
@@ -555,6 +774,11 @@ export async function sleepPage({ q }) {
   });
   const sleepDays = Object.fromEntries(nights.map((n) => [n.date, n.totalAsleepMin]));
   const effTarget = 85;
+  const sleepD = (sys?.domains || []).find((d) => d.key === 'sleep');
+  const sleepTargetMin = sl.sleepTargetMin ?? 480;
+  const durationBand = C.volumeScale({ value: sleepD?.value ?? tot.avgTotalAsleepMin, target: sleepTargetMin, max: Math.max(600, sleepTargetMin + 120), unit: 'мин', width: 520, height: 86, label: 'Полосовая шкала продолжительности сна' });
+  const effGauge = C.instrumentGauge({ value: tot.avgEfficiencyPct, min: 0, max: 100, unit: '%', marker: effTarget, markerLabel: 'ориентир 85%', width: 520, height: 190, label: 'Эффективность сна' });
+  const timingBands = C.sleepTimingBands({ nights, width: 660, height: 176 });
 
   const signalRows = nights.slice().reverse().map((n) => ({
     date: n.date.split('-').reverse().join('.'), total: fmtDuration(n.totalAsleepMin), eff: fmt(n.efficiencyPct, 0) + '%',
@@ -569,6 +793,12 @@ export async function sleepPage({ q }) {
     side: selector,
   })}
   <div class="grid loose">
+    <div class="col-5">
+      ${Panel({ title: 'Продолжительность сна', kicker: 'Полосовая шкала · цель', note: sleepD ? sleepD.level1 : '', body: `<div class="domain-card-viz">${durationBand}</div><div class="pattern-caption">Сплошные сегменты — средняя длительность; пунктир — цель ${H.humanDuration(sleepTargetMin)}. Показывается ${nights.length} ночей, дневные эпизоды короче 2,5 ч не считаются ночным сном.</div><div style="margin-top:10px">${effGauge}</div>`, foot: `Эффективность сна = totalAsleep / timeInBed × 100. Среднее ${fmt(tot.avgEfficiencyPct, 0)}%. Паузы между эпизодами не включаются во время в постели. ${esc(H.CAUTION_STAT)}` })}
+    </div>
+    <div class="col-7">
+      ${Panel({ title: 'Распределение времени сна', kicker: 'Регулярность · 18:00 → 18:00', note: 'Каждая полоса — ночь периода; ось показывает время засыпания и пробуждения вокруг полудня.', body: timingBands, foot: 'Переход через полночь не разрывает шкалу: статистика середины сна считается от полудня. Деление внутри полосы — середина окна сна.' })}
+    </div>
     <div class="col-12">
       ${Panel({
         title: 'Архитектура сна', kicker: 'Гипнограмма · синхронизированные сигналы', note: `Ночь ${selectedDate.split('-').reverse().join('.')} · ${night ? `${esc(night.bedtime.slice(11, 16))}–${esc(night.wakeTime.slice(11, 16))}` : ''}`,
@@ -643,6 +873,16 @@ export async function recoveryPage({ q }) {
     ? C.lineChart({ points: hist.map((h) => ({ bucket: h.date, value: h.score, min: null, max: null, count: 1 })), unit: '/100', label: 'Индекс восстановления', height: 250, width: 760, zero: false, nd: 1 })
     : EmptyState('История индекса ещё не сформирована', 'Нужно ≥ 14 дней истории для отображения динамики.');
 
+  const recD = (sys?.domains || []).find((d) => d.key === 'recovery');
+  const recGauge = C.instrumentGauge({
+    value: rec.available ? rec.score : null, min: 0, max: 100, unit: '/ 100',
+    marker: recD?.baseline?.median ?? null, markerLabel: 'медиана вашей истории',
+    bands: recD?.baseline ? [{ from: recD.baseline.low, to: recD.baseline.high }] : [],
+    width: 620, height: 220,
+  });
+  const recRangeNote = recD?.baseline
+    ? `Персональный диапазон: ${fmt(recD.baseline.low, 0)}–${fmt(recD.baseline.high, 0)} / 100 (медиана ${fmt(recD.baseline.median, 0)}, n = ${recD.baseline.n}).`
+    : 'Персональный диапазон ещё формируется.';
   const statusBlock = rec.available
     ? `<div class="stat-grid">
         <div><div class="l">Индекс восстановления</div><div class="v">${fmt(rec.score, 0)}<small>/100</small></div></div>
@@ -659,8 +899,11 @@ export async function recoveryPage({ q }) {
     side: headSideRange(from, to),
   })}
   <div class="grid loose">
+    <div class="col-5">
+      ${Panel({ title: 'Индекс восстановления', kicker: `Сегментированный прибор · SALUS v${rec.version || '1.0'}`, note: rec.date ? `Актуально на ${rec.date.split('-').reverse().join('.')}` : '', body: `<div class="domain-card-viz">${recGauge}</div><div class="pattern-caption">${esc(recRangeNote)} ${recD ? esc(recD.directionText) + ' · ' + esc(H.CAUTION_STAT) : ''}</div>`, foot: `Формула: ${esc(rec.formula || '—')}` })}
+    </div>
     <div class="col-7">
-      ${Panel({ title: 'Индекс восстановления', kicker: `экспериментальный · SALUS v${rec.version || '1.0'}`, note: rec.date ? `Актуально на ${rec.date.split('-').reverse().join('.')}` : '', body: statusBlock + `<div class="mt-16">${histChart}</div>`, foot: 'Индекс = clamp(50 + вклад компонентов, 0, 100). Пунктир/пустота — недостаточная история.' })}
+      ${Panel({ title: 'Индекс восстановления · динамика', kicker: 'Экспериментальный показатель', note: recD ? `${recD.level1}` : '', body: statusBlock + `<div class="mt-16">${histChart}</div>`, foot: 'Индекс = clamp(50 + вклад компонентов, 0, 100). Пунктир/пустота — недостаточная история. Статистическое отклонение — не медицинская оценка.' })}
     </div>
     <div class="col-5">
       ${Panel({ title: 'Декомпозиция индекса', kicker: 'Водопад · вклад компонентов', body: C.waterfall({ base: rec.base ?? 50, components: rec.components || [], score: rec.score, width: 520, height: 280 }), foot: (rec.components || []).filter((c) => !c.available).length ? `Недоступные компоненты: ${esc((rec.components || []).filter((c) => !c.available).map((c) => c.label).join(', '))}` : 'Все компоненты рассчитаны.' })}
@@ -686,12 +929,13 @@ export async function recoveryPage({ q }) {
     </div>
     <div class="col-4">
       ${Panel({ title: 'Методология', kicker: 'Формула · ограничения', body: `<div class="air-note" style="line-height:1.8">
-        <div><b class="mono">Recovery</b> = clamp(50 + 20·z(HRV7) − 15·z(RHR7) + 15·z(Sleep7) − 10·z(Temp7) − 5·z(Load7), 0, 100)</div>
+        <div><b class="mono">Recovery</b> = ${esc(rec.formula || 'Индекс = clamp(50 + 12·z(HRV7) − 9·z(RHR7) + 9·z(Сон7) − 6·z(Темп7) − 4·z(Нагрузка7), 0, 100)')}</div>
+        <div><b class="mono">Веса API</b>: HRV ${rec.weights?.hrv ?? 12}, пульс покоя ${rec.weights?.rhr ?? -9}, сон ${rec.weights?.sleep ?? 9}, температура ${rec.weights?.temp ?? -6}, нагрузка ${rec.weights?.load ?? -4}.</div>
         <div><b class="mono">Готовность</b> = 0.5·Recovery + 0.5·min(100, Баланс сна)</div>
         <div><b class="mono">Баланс сна</b> = 100·сон7 / цель сна</div>
         <div><b class="mono">Нагрузка</b> = Σ минуты · средний пульс / 100</div>
-        <div>z — отклонение 7-дневного среднего от медианы 28-дневной базы в единицах 1.4826·MAD. Требуется ≥ 10 значений базы и ≥ 5 ночей. Обязательные компоненты: HRV, пульс покоя, сон; температура и нагрузка — опциональны.</div>
-        <div>Версия алгоритма: ${esc(rec.version || '1.0')}. ${esc(rec.caveat || '')}</div>
+        <div>z — отклонение 7-дневного среднего от медианы 28-дневной базы в единицах 1.4826·MAD. ${esc(rec.minHistory || 'Требуется ≥ 10 значений базы и ≥ 5 ночей.')} Обязательные компоненты: HRV, пульс покоя, сон; температура и нагрузка — опциональны.</div>
+        <div>Показанные коэффициенты загружены из API и совпадают с фактическим расчётом. Версия алгоритма: ${esc(rec.version || '1.0')}. ${esc(rec.caveat || '')}</div>
       </div>` })}
     </div>
   </div>`;
@@ -771,7 +1015,7 @@ export async function activityPage({ q }) {
       ${Panel({ title: 'Циркадный циферблат', kicker: 'Сутки · 24 часа', note: 'Сон (последняя ночь), шаги, пульс и тренировки на одной угловой шкале. Угол — время, длина/толщина — величина.', body: dial, foot: ChartLegend([{ label: 'Сон — стадии', sw: 's1' }, { label: 'Шаги — радиальные столбцы', sw: 's3' }, { label: 'Пульс — толщина кольца', sw: 's2' }, { label: 'Тренировки — дуги', sw: 's4' }]) })}
     </div>
     <div class="col-6 stack">
-      ${Panel({ title: '24-часовая диаграмма шагов', kicker: 'Радиальные часы', note: 'Средние шаги по часам за период', body: C.radialClock({ data: stepsHourly, unit: 'шагов', width: 440, height: 440, centerValue: fmtCompact(avgSteps), centerLabel: 'шагов в среднем/день' }) })}
+      ${Panel({ title: 'Шкала объёма активности', kicker: 'Volume Scale · шаги в день', note: 'Средние шаги в день относительно ориентира объёма.', body: C.volumeScale({ value: avgSteps, max: 14000, unit: 'шагов/день', width: 520, height: 86 }) + `<div class="pattern-caption">Светлые сегменты — средние шаги за день; шкала 0–14 000 шагов.</div><div style="margin-top:10px">${C.hourDistribution({ hourly: stepsHourly, unit: 'шагов', width: 520, height: 112 })}</div><div class="pattern-caption">Распределение движения по времени суток: средние шаги по часам за период; тёмные столбцы — ночные часы. Дни без записей не считаются неподвижностью.</div>`, foot: `Средние за день: ${avgSteps != null ? fmtInt(avgSteps) : '—'} шагов.` })}
     </div>
 
     <div class="col-12"><div class="metric-strip six">${cards}</div></div>
@@ -932,11 +1176,21 @@ export async function respiratoryPage({ q }) {
     { title: 'SpO₂ минимум', en: 'Min', value: sp?.totals?.min, unit: '%', nd: 1 },
     { title: 'SpO₂ максимум', en: 'Max', value: sp?.totals?.max, unit: '%', nd: 1 },
   ].map((c) => MetricCard(c)).join('');
+  const sysResp = await api(`/api/system?from=${from}&to=${to}`).catch(() => ({}));
+  const respD = (sysResp.domains || []).find((x) => x.key === 'respiratory');
+  const rrRange = C.personalRange({ value: respD?.value ?? rr?.totals?.avg, baseline: respD?.baseline, unit: 'вд/мин', nd: 1, width: 520, height: 104 });
+  const rrRuler = C.deviationRuler({ z: respD?.deviationZ, previous: null, width: 520, height: 72 });
   return `${SectionHeader({ index: '07', title: 'Дыхательная система', en: 'Respiratory', lead: 'Редкие измерения SpO₂ не интерполируются в непрерывный сигнал. Дыхание во сне — в разделе «Сон».', side: headSideRange(from, to) })}
   <div class="grid loose">
+    <div class="col-6">
+      ${Panel({ title: 'Положение в персональном диапазоне', kicker: 'Personal Range · частота дыхания', note: respD ? respD.level1 : '', body: `<div class="domain-card-viz">${rrRange}</div><div style="margin-top:8px">${rrRuler}</div>`, foot: 'Маркер — 7-дневное среднее; полоса — медиана ± 1.4826·MAD за 28 дней. Статистическое отклонение — не медицинская оценка.' })}
+    </div>
+    <div class="col-6">
+      ${rr ? ChartPanel({ title: 'Частота дыхания', kicker: 'Дневной тренд · персональная норма', chart: C.lineChart({ points: rr.series, unit: 'br/min', label: 'Частота дыхания', baseline: rr.baseline, height: 230, width: 620, nd: 1 }) }) : ''}
+    </div>
     <div class="col-12"><div class="metric-strip six">${cards}</div></div>
     <div class="col-8">
-      ${rr ? ChartPanel({ title: 'Частота дыхания', kicker: 'Дневной тренд · персональная норма', chart: C.lineChart({ points: rr.series, unit: 'br/min', label: 'Частота дыхания', baseline: rr.baseline, height: 260, width: 820, nd: 1 }) }) : ''}
+      ${rr ? ChartPanel({ title: 'Частота дыхания · гистограмма', kicker: 'Распределение измерений', chart: C.histogram({ bins: d.respiratoryDistribution || [], unit: 'br/min', height: 260, width: 820, nd: 1 }) }) : ''}
     </div>
     <div class="col-4">
       ${rr ? Panel({ title: 'Распределение', kicker: 'Гистограмма', body: C.histogram({ bins: d.respiratoryDistribution || [], unit: 'br/min', height: 260, width: 420, nd: 1 }) }) : ''}
@@ -1582,6 +1836,14 @@ export async function settingsPage() {
           <div>Нет телеметрии и исходящих запросов. Ответы API: Cache-Control: no-store.</div>
           <div>Полный сброс: docker compose down -v (удаляет volume salus-data), затем повторный импорт.</div>
           <div>Расчётные индексы SALUS (Индекс восстановления и др.) — не медицинские показатели и не показатели Apple.</div>
+        </div>
+        <div class="hr"></div>
+        <div class="motion-setting">
+          <span class="panel-kicker" style="margin-bottom:2px">Интенсивность движения</span>
+          <div class="seg" role="group" aria-label="Интенсивность анимации">
+            ${[['full', 'Полная'], ['reduced', 'Сокращённая'], ['off', 'Отключена']].map(([val, label]) => `<button type="button" data-motion-set="${val}" class="${(document.documentElement.dataset.motion || 'full') === val ? 'active' : ''}" aria-pressed="${(document.documentElement.dataset.motion || 'full') === val}">${label}</button>`).join('')}
+          </div>
+          <div class="air-note">Настройка действует только на интерфейс и сохраняется в браузере. Системная настройка «уменьшить движение» учитывается автоматически. Данные и расчёты не зависят от анимации.</div>
         </div>`,
       })}
     </div>

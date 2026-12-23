@@ -1,0 +1,220 @@
+/* SALUS — Typographic Processing Sequence v1.0
+   Scientific Editorial × Kinetic Typography × Swiss Modernism.
+   Monochrome, no spinners, no percentages, no blocking overlay. */
+
+.workspace { position: relative; }
+
+.processing-stage {
+  position: relative;
+  min-height: min(68vh, 720px);
+  display: grid;
+  grid-template-rows: auto minmax(280px, 1fr) auto;
+  padding: 26px 0 18px;
+  overflow: hidden;
+  isolation: isolate;
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+.proc-top, .proc-foot {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.proc-index { color: var(--text); }
+.proc-coord { color: var(--text-muted); }
+
+/* fine coordinate grid */
+.proc-grid {
+  position: absolute; inset: 74px 0 66px 0; z-index: -1; pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: calc(100% / 12) 100%, 100% 25%;
+  border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid);
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 86%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 86%, transparent);
+}
+.proc-grid-axis { position: absolute; inset: 0; pointer-events: none; }
+.proc-grid-axis span {
+  position: absolute; top: -17px; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-muted); letter-spacing: 0.06em;
+  transform: translateX(-50%);
+}
+.proc-grid-axis .y { top: auto; left: 4px; transform: none; margin-top: -7px; }
+.proc-grid-vline {
+  position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border);
+  opacity: 0; animation: proc-grid-in var(--dur-complex) var(--ease-out) forwards;
+  animation-delay: calc(var(--gi, 0) * 35ms);
+}
+@keyframes proc-grid-in { from { transform: scaleY(0); transform-origin: top; opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+
+.proc-main { position: relative; display: flex; align-items: stretch; justify-content: flex-start; padding: 34px 0; min-width: 0; }
+
+/* shared typography */
+.proc-title {
+  margin: 0; font-weight: 700; text-transform: uppercase; letter-spacing: -0.055em;
+  line-height: 0.86; font-size: clamp(52px, 9.4vw, 156px);
+  max-width: 12ch; color: var(--text);
+}
+.proc-title .proc-line { display: block; overflow: hidden; padding-bottom: 0.04em; margin-bottom: -0.04em; }
+.proc-title .proc-line > span { display: inline-block; will-change: transform; }
+.proc-caption {
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--text-secondary); margin-top: 18px;
+}
+.proc-op { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text); }
+.proc-brand { color: var(--text-muted); }
+
+/* subtle indeterminate indicator: 64 px hairline with sliding needle */
+.proc-indicator { display: inline-flex; align-items: center; gap: 10px; margin-right: 14px; }
+.proc-indicator i {
+  display: block; width: 64px; height: 1px; background: var(--border-strong); position: relative; overflow: hidden;
+}
+.proc-indicator i::after {
+  content: ""; position: absolute; top: 0; left: 0; height: 1px; width: 38%; background: var(--text);
+  animation: proc-needle 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes proc-needle { 0% { transform: translateX(-110%); } 50% { transform: translateX(190%); } 100% { transform: translateX(-110%); } }
+
+/* Pattern A — Editorial Reveal */
+.processing-stage[data-pattern="A"] .proc-main { align-items: flex-end; }
+.processing-stage[data-pattern="A"] .proc-title .proc-line > span {
+  transform: translateY(112%);
+  animation: proc-mask-up 480ms var(--ease-emph) forwards;
+  animation-delay: calc(var(--li, 0) * 60ms + 40ms);
+}
+@keyframes proc-mask-up { to { transform: translateY(0); } }
+.processing-stage[data-pattern="A"] .proc-caption { opacity: 0; animation: reveal-fade var(--dur-normal) var(--ease-out) 260ms forwards; }
+
+/* Pattern B — Signal Scanner */
+.processing-stage[data-pattern="B"] .proc-main { align-items: center; }
+.processing-stage[data-pattern="B"] .proc-title { max-width: 14ch; }
+.processing-stage[data-pattern="B"] .proc-title .proc-line > span {
+  opacity: 0; transform: translateY(10px);
+  animation: proc-soft-up 420ms var(--ease-emph) forwards;
+  animation-delay: calc(var(--li, 0) * 45ms + 60ms);
+}
+@keyframes proc-soft-up { to { opacity: 1; transform: none; } }
+.proc-scanner {
+  position: absolute; top: 0; bottom: 0; width: 1px; left: 0; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--text) 18%, var(--text) 82%, transparent);
+  opacity: 0.65; will-change: transform;
+}
+.proc-scanner::before {
+  content: ""; position: absolute; top: 28%; width: 7px; height: 7px; margin-left: -3px; border: 1px solid var(--text);
+  border-radius: 50%; background: var(--bg);
+}
+.processing-stage[data-pattern="B"] .proc-scanner { animation: proc-scan 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@keyframes proc-scan { 0% { transform: translateX(0); } 50% { transform: translateX(calc(100% - 1px)); } 100% { transform: translateX(0); } }
+.proc-scan-meta {
+  position: absolute; right: 0; bottom: 34%; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.12em;
+  color: var(--text-muted); text-transform: uppercase; text-align: right; line-height: 1.8;
+}
+
+/* Pattern C — Archive Index */
+.processing-stage[data-pattern="C"] .proc-main { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr); gap: 24px; align-items: center; }
+.proc-archive-num {
+  font-family: var(--font-mono); font-weight: 500; font-size: clamp(96px, 17vw, 260px);
+  line-height: 0.78; letter-spacing: -0.08em; color: var(--text);
+  opacity: 0; transform: translateY(14px);
+  animation: proc-soft-up 380ms var(--ease-out) 40ms forwards;
+}
+.proc-archive-side { min-width: 0; border-left: 1px solid var(--border-strong); padding-left: 22px; }
+.proc-archive-side .proc-title { font-size: clamp(38px, 6vw, 96px); max-width: 11ch; }
+.processing-stage[data-pattern="C"] .proc-archive-side .proc-title .proc-line > span {
+  transform: translateY(112%); animation: proc-mask-up 420ms var(--ease-emph) forwards;
+  animation-delay: calc(var(--li, 0) * 55ms + 90ms);
+}
+.proc-meta { margin-top: 22px; display: grid; gap: 6px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em; color: var(--text-secondary); text-transform: uppercase; }
+.proc-meta div { display: flex; gap: 14px; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 5px; max-width: 420px; opacity: 0; animation: reveal-fade var(--dur-normal) var(--ease-out) forwards; animation-delay: calc(var(--mi, 0) * 50ms + 220ms); }
+.proc-meta b { color: var(--text); font-weight: 400; text-align: right; }
+
+/* Pattern D — Kinetic Assembly */
+.processing-stage[data-pattern="D"] .proc-main { align-items: center; }
+.proc-assemble { display: flex; flex-direction: column; align-items: flex-start; }
+.proc-assemble .proc-line { overflow: visible; }
+.proc-assemble .proc-line > span {
+  opacity: 0; transform: translate3d(var(--ox, 0px), 22px, 0) rotate(0.4deg);
+  animation: proc-assemble 620ms var(--spring-balanced, cubic-bezier(0.22, 1.28, 0.36, 1)) forwards;
+  animation-delay: calc(var(--li, 0) * 70ms + 60ms);
+}
+.proc-assemble .proc-line:nth-child(2) > span { --ox: 26px; }
+.proc-assemble .proc-line:nth-child(3) > span { --ox: -14px; }
+@keyframes proc-assemble {
+  0% { opacity: 0; transform: translate3d(var(--ox, 0px), 22px, 0) rotate(0.4deg); }
+  70% { opacity: 1; }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0); }
+}
+.proc-assemble-meta {
+  margin-top: 16px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--text-muted); opacity: 0; animation: reveal-fade var(--dur-normal) var(--ease-out) 330ms forwards;
+}
+
+/* Stage exit overlay (content is shown immediately underneath) */
+.processing-stage.proc-out {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 40; margin: 0;
+  pointer-events: none; background: var(--bg);
+  animation: proc-exit 150ms var(--ease-out) forwards;
+}
+@keyframes proc-exit { to { opacity: 0; transform: translateY(-6px); } }
+.processing-stage.proc-out * { animation: none !important; }
+.processing-stage.proc-out .proc-title .proc-line > span,
+.processing-stage.proc-out .proc-assemble .proc-line > span { transform: none !important; opacity: 1 !important; }
+.processing-stage.proc-out .proc-caption,
+.processing-stage.proc-out .proc-meta div,
+.processing-stage.proc-out .proc-archive-num,
+.processing-stage.proc-out .proc-assemble-meta { opacity: 1 !important; transform: none !important; }
+.processing-stage.proc-out .proc-grid-vline { opacity: 1 !important; transform: none !important; }
+
+/* Period refresh banner — previous content stays visible */
+.refresh-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 16px; padding: 9px 14px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-interactive);
+  background: var(--surface);
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--text-secondary);
+  animation: reveal-soft var(--dur-fast) var(--ease-out) both;
+}
+.refresh-banner .rb-label { color: var(--text); }
+.refresh-banner .rb-new { color: var(--text); }
+.refresh-banner .rb-old { color: var(--text-muted); }
+.refresh-banner .rb-line { flex: 1; min-width: 40px; height: 1px; background: var(--border); position: relative; overflow: hidden; }
+.refresh-banner .rb-line::after {
+  content: ""; position: absolute; inset: 0; width: 35%; background: var(--text);
+  animation: proc-needle 2.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+.workspace.is-refreshing > .refresh-banner ~ * { opacity: 0.62; transition: opacity var(--dur-fast) var(--ease-out); }
+.workspace.is-refreshing::before { display: none; }
+
+/* Page content exit for fast navigation */
+.workspace.is-leaving > * { opacity: 0; transform: translateY(-4px); transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out); }
+
+/* Accessibility & motion modes */
+html[data-motion="reduced"] .proc-indicator i::after,
+html[data-motion="reduced"] .processing-stage[data-pattern="B"] .proc-scanner,
+html[data-motion="reduced"] .refresh-banner .rb-line::after,
+html[data-motion="reduced"] .proc-grid-vline { animation: none !important; }
+html[data-motion="reduced"] .proc-indicator i::after { transform: translateX(30%); }
+html[data-motion="reduced"] .processing-stage[data-pattern="A"] .proc-title .proc-line > span,
+html[data-motion="reduced"] .processing-stage[data-pattern="C"] .proc-archive-side .proc-title .proc-line > span,
+html[data-motion="reduced"] .proc-assemble .proc-line > span { transform: none; opacity: 1; animation: none !important; }
+html[data-motion="reduced"] .proc-caption, html[data-motion="reduced"] .proc-meta div, html[data-motion="reduced"] .proc-archive-num, html[data-motion="reduced"] .proc-assemble-meta { opacity: 1; transform: none; animation: none !important; }
+html[data-motion="off"] .proc-indicator i::after,
+html[data-motion="off"] .proc-scanner,
+html[data-motion="off"] .rb-line::after { display: none !important; }
+html[data-motion="off"] .processing-stage *, html[data-motion="off"] .refresh-banner * { animation: none !important; opacity: 1 !important; transform: none !important; }
+
+@media (max-width: 980px) {
+  .proc-title { font-size: clamp(42px, 12vw, 84px); }
+  .processing-stage[data-pattern="C"] .proc-main { grid-template-columns: 1fr; gap: 8px; }
+  .proc-archive-num { font-size: clamp(84px, 24vw, 160px); }
+  .proc-archive-side { border-left: 0; padding-left: 0; }
+  .proc-grid { background-size: calc(100% / 6) 100%, 100% 25%; }
+  .proc-scan-meta { display: none; }
+}
+@media (max-width: 640px) {
+  .proc-top, .proc-foot { flex-wrap: wrap; gap: 6px; }
+  .processing-stage { min-height: 56vh; }
+  .proc-grid-axis span { display: none; }
+}

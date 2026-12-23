@@ -33,7 +33,7 @@ Reset everything: `docker compose down -v && docker compose up -d --build`.
 ## What it does
 
 - **Import** — streaming parsing of `export.xml` (lxml iterparse): Workout, WorkoutStatistics, ActivitySummary, GPX routes; unit normalization; deduplication; sleep-source merging (picks the most detailed — Watch stages); atomic generation swap (active + rollback); idempotent imports.
-- **16 sections + a daily report** (`/day?date=…`): Overview, Heart, Sleep, Recovery, Activity, Workouts, Respiratory, Body, Mobility, Environment, Trends, Correlations, Timeline, Reports, Data Lab, Settings.
+- **16 sections + a daily report** (`/day?date=…`) grouped in a collapsible left sidebar (Overview · Physiology · Behaviour · Research · System): Overview, Heart, Sleep, Recovery, Activity, Workouts, Respiratory, Body, Mobility, Environment, Trends, Correlations, Timeline, Reports, Laboratory, Settings. A sticky header holds the current section, global period and dates, comparison period, last import status and theme toggle; the workspace uses the full width on a 12-column grid. Details and remaining limitations: `design/REDESIGN_REPORT.md`.
 - **Physiological State Engine** (`app/engine.py`) — seven-domain profile of your current state, hypotheses A–G with evidence levels, historical analogues, a seismic graph, Recovery River, Change Point Atlas, Lag Matrix, Constellation, Phase Space, State Calendar, Biological Barcode, Circadian Overlay, and per-metric data quality. See `design/PHYSIOLOGICAL_ENGINE.md`.
 - **A global period** — chosen in the header, stored in the URL and in localStorage, inherited by every section. Priority: URL → saved → last 30 days.
 - **Visualizations** — range bands, median ± 1.4826·MAD baselines, calendar and hourly heatmaps, radial clock, stacked bars, histogram, dot plots (SpO₂ without interpolation), scatter, waterfall decomposition of Recovery, bullet charts, GPX route without external maps, elevation profiles.
@@ -60,7 +60,7 @@ tests/           pytest suite and a synthetic fixture generator
 Dockerfile, docker-compose.yml, requirements.txt
 ```
 
-`design/` is the design system: brand identity, philosophy, tokens, metric catalog, visualization catalog, analytics methodology, and a QA report. `openspec/` holds the full specification of the feature set (intent → proposal → specs → tasks) — worth reading if you want to understand what was deliberately built and what was deliberately not.
+`design/` is the design system: brand identity, philosophy, tokens, metric catalog, visualization catalog, analytics methodology, a QA report, and `REDESIGN_REPORT.md` (interface redesign, calculation fixes, remaining limitations). `openspec/` holds the full specification of the feature set (intent → proposal → specs → tasks) — worth reading if you want to understand what was deliberately built and what was deliberately not.
 
 ## Configuration
 
@@ -95,6 +95,12 @@ python3 tests/fixtures/gen_fixture.py --out /tmp/salus-export.zip --days 75
 - Port is published on `127.0.0.1` only; the service has no credentials of its own and no external requests — no telemetry, no CDN assets, fonts and icons are local files.
 - Every API response is `Cache-Control: no-store`.
 - The source archive and intermediate files are deleted after parsing. The only thing kept is the parsed dataset in `DATA_DIR`.
+
+## Interface and motion reports
+
+- `design/REDESIGN_REPORT.md` — interface redesign, calculation fixes.
+- `design/MOTION_REPORT.md` — kinetic interface, motion tokens, performance notes.
+- `design/PROCESSING_REPORT.md` — typographic processing sequence for section loading.
 
 ## Known limitations
 

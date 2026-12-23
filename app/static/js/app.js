@@ -1,34 +1,73 @@
-import { api } from './api.js';
-import * as C from './charts.js';
-import * as P from './pages.js';
-import * as U from './ui.js';
+import { api } from './api.js?v=4';
+import * as P from './pages.js?v=4';
+import * as U from './ui.js?v=4';
+import * as M from './motion.js?v=4';
+import * as PR from './processing.js?v=1';
 
-const NAV = [
-  ['/overview', '01', 'Обзор', 'Overview'],
-  ['/cardiovascular', '02', 'Сердце', 'Cardiovascular'],
-  ['/sleep', '03', 'Сон', 'Sleep'],
-  ['/recovery', '04', 'Восстановление', 'Recovery'],
-  ['/activity', '05', 'Активность', 'Activity'],
-  ['/workouts', '06', 'Тренировки', 'Workouts'],
-  ['/respiratory', '07', 'Дыхание', 'Respiratory'],
-  ['/body', '08', 'Тело', 'Body'],
-  ['/mobility', '09', 'Мобильность', 'Mobility'],
-  ['/environment', '10', 'Среда', 'Environment'],
-  ['/trends', '11', 'Тренды', 'Trends'],
-  ['/correlations', '12', 'Связи', 'Correlations'],
-  ['/timeline', '13', 'Хронология', 'Timeline'],
-  ['/reports', '14', 'Отчёты', 'Reports'],
-  ['/lab', '15', 'Лаборатория', 'Research'],
-  ['/settings', '16', 'Настройки', 'Settings'],
+/* 16 sections, grouped per the interface specification.
+   Routes and numbering are preserved (01–16). */
+const NAV_GROUPS = [
+  { title: 'Обзор', items: [
+    ['/overview', '01', 'Обзор', 'Overview', 'overview'],
+  ]},
+  { title: 'Физиология', items: [
+    ['/cardiovascular', '02', 'Сердце', 'Cardiovascular', 'heart'],
+    ['/sleep', '03', 'Сон', 'Sleep', 'sleep'],
+    ['/recovery', '04', 'Восстановление', 'Recovery', 'recovery'],
+    ['/respiratory', '07', 'Дыхание', 'Respiratory', 'respiratory'],
+    ['/body', '08', 'Тело', 'Body', 'body'],
+  ]},
+  { title: 'Поведение', items: [
+    ['/activity', '05', 'Активность', 'Activity', 'activity'],
+    ['/workouts', '06', 'Тренировки', 'Workouts', 'workout'],
+    ['/mobility', '09', 'Мобильность', 'Mobility', 'mobility'],
+    ['/environment', '10', 'Среда', 'Environment', 'environment'],
+  ]},
+  { title: 'Исследование', items: [
+    ['/trends', '11', 'Тренды', 'Trends', 'trends'],
+    ['/correlations', '12', 'Связи', 'Correlations', 'correlations'],
+    ['/timeline', '13', 'Хронология', 'Timeline', 'timeline'],
+    ['/reports', '14', 'Отчёты', 'Reports', 'reports'],
+    ['/lab', '15', 'Лаборатория', 'Research', 'lab'],
+  ]},
+  { title: 'Система', items: [
+    ['/settings', '16', 'Настройки', 'Settings', 'settings'],
+  ]},
 ];
+const NAV = NAV_GROUPS.flatMap((g) => g.items);
+
+const ICONS = {
+  overview: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  sleep: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  recovery: '<path d="M4 14h3l2-6 4 10 2-4h5"/>',
+  respiratory: '<path d="M12 4v7"/><path d="M8 11c-3 0-4 2-4 5 0 2 1 4 3 4 2 0 3-2 3-5v-4"/><path d="M16 11c3 0 4 2 4 5 0 2-1 4-3 4-2 0-3-2-3-5v-4"/>',
+  body: '<circle cx="12" cy="5" r="2"/><path d="M12 8v7M8 11h8M9 21l3-6 3 6"/>',
+  activity: '<path d="M3 17l5-6 4 3 5-7 4 4"/>',
+  workout: '<path d="M6 7v10M18 7v10M4 9h2v6H4zM18 9h2v6h-2zM6 12h12"/>',
+  mobility: '<circle cx="13" cy="4" r="2"/><path d="M9 21l2-6-3-3 3-4 4 2 3 4M8 21h3M16 21h3"/>',
+  environment: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+  trends: '<path d="M3 17l6-6 4 4 8-9"/><path d="M17 6h4v4"/>',
+  correlations: '<circle cx="6" cy="7" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="2"/><path d="M8 7.5l8-.5M7 9l4 6M17 8l-4 7"/>',
+  timeline: '<path d="M12 3v18"/><circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/><path d="M6 6h3M15 12h3M6 18h4"/>',
+  reports: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
+  lab: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/><path d="M8 14h8"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+};
 
 let datasetInfo = null;
 let renderSeq = 0;
 let lastPath = null;
+let procTimer = 0;
+const STAGE_MIN_MS = { full: 820, reduced: 380, off: 160 };
+function stageMinMs() { return STAGE_MIN_MS[M.getMode()] ?? 820; }
 let currentPeriod = null;
 let tlSelectedTs = null;
 let tlWindowDays = 1;
+const visitedPaths = new Set();
 const PERIOD_KEY = 'salus_period';
+const COMPARE_KEY = 'salus_compare';
+const SIDEBAR_KEY = 'salus_sidebar';
 
 function loadSavedPeriod() {
   try {
@@ -42,39 +81,117 @@ function loadSavedPeriod() {
 function savePeriodState(from, to, preset) {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Moscow';
-    localStorage.setItem(PERIOD_KEY, JSON.stringify({ from, to, preset: preset || 'custom', compare: 'previous', tz, agg: 'auto', savedAt: new Date().toISOString() }));
+    localStorage.setItem(PERIOD_KEY, JSON.stringify({ from, to, preset: preset || 'custom', compare: currentCompare(), tz, agg: 'auto', savedAt: new Date().toISOString() }));
   } catch (e) { /* noop */ }
+}
+function currentCompare() {
+  try { return localStorage.getItem(COMPARE_KEY) === 'none' ? 'none' : 'previous'; } catch (e) { return 'previous'; }
 }
 
 function escHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/* ---------- sidebar ---------- */
 function buildNav() {
   const el = document.getElementById('nav');
-  el.innerHTML = NAV.map(([href, n, title, en]) => `<a href="${href}" data-nav="${href}" title="${en}"><span class="n">${n}</span>${escHtml(title)}</a>`).join('');
+  if (!el) return;
+  el.innerHTML = NAV_GROUPS.map((g) => `<div class="side-group" role="group" aria-label="${escHtml(g.title)}">
+    <div class="side-group-title">${escHtml(g.title)}</div>
+    ${g.items.map(([href, n, title, en, icon]) => `<a class="side-link" href="${href}" data-nav="${href}" data-title="${escHtml(title)}" title="${escHtml(title)} · ${escHtml(en)}">
+      <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon] || ''}</svg></span>
+      <span class="nav-label"><span class="nav-num">${n}</span>${escHtml(title)}</span>
+    </a>`).join('')}
+  </div>`).join('') + `<span class="side-indicator" id="side-indicator" aria-hidden="true"></span>`;
 }
 
 function activePath(path) {
   if (path === '/' || path === '') return '/overview';
   if (path.startsWith('/workouts')) return '/workouts';
+  if (path.startsWith('/day')) return '/overview';
   return '/' + path.split('/')[1];
+}
+function navMeta(path) {
+  const cur = activePath(path);
+  const item = NAV.find((n) => n[0] === cur);
+  if (path.startsWith('/workouts/')) return { path: '/workouts', num: '06', title: 'Тренировка', en: 'Workout detail' };
+  if (path.startsWith('/day')) return { path: '/overview', num: '01', title: 'Отчёт дня', en: 'Day report' };
+  return item ? { path: item[0], num: item[1], title: item[2], en: item[3] } : { path: '/overview', num: '01', title: 'Обзор', en: 'Overview' };
 }
 function updateNav(path) {
   const cur = activePath(path);
-  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('data-nav') === cur));
+  document.querySelectorAll('#nav a[data-nav]').forEach((a) => {
+    const on = a.getAttribute('data-nav') === cur;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  const meta = navMeta(path);
+  const crumb = document.getElementById('header-crumb');
+  const name = document.getElementById('header-name');
+  if (crumb) crumb.textContent = `SALUS / ${meta.title.toUpperCase()}`;
+  if (name) name.textContent = meta.title;
+  const sec = path.startsWith('/workouts/') ? 'workouts' : path.startsWith('/day') ? 'day' : path.slice(1).split('/')[0];
+  document.title = `${sec === 'overview' ? 'Обзор' : meta.title} — SALUS`;
+  const activeLink = document.querySelector('#nav a[data-nav].active');
+  if (activeLink) M.moveIndicator(activeLink, !document.body.dataset.booted);
 }
 
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  try { localStorage.setItem('salus_theme', t); } catch (e) { /* noop */ }
-  const b = document.getElementById('theme-toggle');
-  if (b) {
-    b.textContent = t === 'dark' ? '◐ светлая' : '◐ тёмная';
-    b.setAttribute('aria-label', t === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+function setSidebar(collapsed) {
+  document.documentElement.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
+  const btn = document.getElementById('sidebar-toggle');
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.setAttribute('aria-label', collapsed ? 'Развернуть меню' : 'Свернуть меню');
+    btn.title = collapsed ? 'Развернуть меню' : 'Свернуть меню';
   }
-  const lbl = document.getElementById('theme-label');
-  if (lbl) lbl.textContent = t;
+  try { localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded'); } catch (e) { /* noop */ }
+}
+function toggleSidebar() {
+  setSidebar(document.documentElement.dataset.sidebar !== 'collapsed');
+  M.repositionIndicator();
+  setTimeout(() => M.repositionIndicator(), 360);
+}
+
+/* Keyboard navigation for the sidebar: arrows move between sections. */
+function setupSidebarKeyboard() {
+  const nav = document.getElementById('nav');
+  if (!nav) return;
+  nav.addEventListener('keydown', (e) => {
+    const links = [...nav.querySelectorAll('a[data-nav]')];
+    const i = links.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = null;
+    if (e.key === 'ArrowDown') next = links[Math.min(links.length - 1, i + 1)];
+    else if (e.key === 'ArrowUp') next = links[Math.max(0, i - 1)];
+    else if (e.key === 'Home') next = links[0];
+    else if (e.key === 'End') next = links[links.length - 1];
+    if (next) { e.preventDefault(); next.focus(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+    if (e.key === '[') { e.preventDefault(); toggleSidebar(); }
+    if (e.key === 'g' || e.key === 'п') { sidebarChord = true; setTimeout(() => { sidebarChord = false; }, 900); return; }
+    if (sidebarChord) {
+      sidebarChord = false;
+      const hit = NAV.find((n) => n[1] === e.key || n[1] === e.key.padStart(2, '0'));
+      if (hit) { e.preventDefault(); navigate(hit[0]); }
+    }
+  });
+}
+let sidebarChord = false;
+
+function applyTheme(t, { animate = true } = {}) {
+  const run = () => {
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem('salus_theme', t); } catch (e) { /* noop */ }
+    const b = document.getElementById('theme-toggle');
+    if (b) b.setAttribute('aria-label', t === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+    const lbl = document.getElementById('theme-label');
+    if (lbl) lbl.textContent = t;
+  };
+  if (animate) M.transitionTheme(run); else run();
 }
 function toggleTheme() {
   const cur = document.documentElement.dataset.theme || 'dark';
@@ -91,16 +208,32 @@ async function refreshDatasetMeta() {
     datasetInfo = null;
   }
   const el = document.getElementById('dataset-meta');
-  if (!el) return;
-  if (datasetInfo) {
-    const p = datasetInfo.period || {};
-    const fmtD = (d) => d ? d.split('-').reverse().join('.') : '—';
-    el.innerHTML = `<strong>${datasetInfo.records != null ? Number(datasetInfo.records).toLocaleString('ru-RU') : '—'} записей</strong><span>${fmtD(p.from)} — ${fmtD(p.to)} · импорт ${fmtD((datasetInfo.importedAt || '').slice(0, 10))}</span>`;
-  } else {
-    el.innerHTML = `<strong>нет активного набора</strong><span>загрузите export.zip</span>`;
+  const statusEl = document.getElementById('import-status');
+  const statusText = document.getElementById('import-status-text');
+  const fmtD = (d) => d ? d.split('-').reverse().join('.') : '—';
+  if (el) {
+    if (datasetInfo) {
+      const p = datasetInfo.period || {};
+      el.innerHTML = `${Number(datasetInfo.records || 0).toLocaleString('ru-RU')} записей<br>${fmtD(p.from)} — ${fmtD(p.to)}`;
+    } else {
+      el.textContent = 'нет активного набора';
+    }
+  }
+  if (statusEl && statusText) {
+    if (datasetInfo) {
+      statusEl.classList.remove('is-empty');
+      const dt = (datasetInfo.importedAt || '').slice(0, 10);
+      statusText.textContent = `импорт ${fmtD(dt)}`;
+      statusEl.title = `Последний успешный импорт: ${fmtD(dt)} · ${Number(datasetInfo.records || 0).toLocaleString('ru-RU')} записей`;
+    } else {
+      statusEl.classList.add('is-empty');
+      statusText.textContent = 'нет данных';
+      statusEl.title = 'Нет активного набора';
+    }
   }
 }
 
+/* ---------- period ---------- */
 function todayIso() { return P.isoDate(new Date()); }
 function shiftIso(iso, n) { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return P.isoDate(d); }
 function daysBetween(from, to) { return Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 86400000) + 1; }
@@ -145,6 +278,9 @@ function syncPeriodUI(q) {
   if (cf) cf.value = from;
   if (ct) ct.value = to;
   sel.value = derivePreset(from, to);
+  const cmp = document.getElementById('compare-select');
+  if (cmp) cmp.value = currentCompare();
+  document.documentElement.dataset.compare = currentCompare();
 }
 
 function derivePreset(from, to) {
@@ -185,11 +321,13 @@ function parsePath() {
 
 async function renderRoute() {
   const seq = ++renderSeq;
+  clearTimeout(procTimer);
   const { path, q } = parsePath();
   const main = document.getElementById('view');
   const changedPath = lastPath !== path;
+  const prevPeriod = currentPeriod ? { ...currentPeriod } : null;
+  const hadContent = !!main.querySelector('.page-head, .state-block, .empty-big, .observation-band');
   lastPath = path;
-  // global period: URL -> saved settings -> default 30 days
   const gp = resolveGlobalPeriod(q);
   if (q.get('from') !== gp.from || q.get('to') !== gp.to) {
     q.set('from', gp.from);
@@ -201,8 +339,31 @@ async function renderRoute() {
   updateNav(path);
   syncNavLinks(gp.from, gp.to);
   syncPeriodUI(q);
-  if (changedPath) window.scrollTo(0, 0);
-  main.innerHTML = `<div class="loading-wrap"><div class="skeleton lg"></div><div class="skeleton"></div><div class="skeleton" style="width:70%"></div><span class="panel-note">Загрузка раздела…</span></div>`;
+  PR.clearStage(main);
+  main.classList.remove('is-leaving');
+  const periodChanged = !!prevPeriod && (prevPeriod.from !== gp.from || prevPeriod.to !== gp.to);
+  const periodRefresh = !changedPath && hadContent && periodChanged;
+
+  let stageStart = 0;
+  if (changedPath) {
+    window.scrollTo(0, 0);
+    // The typographic stage is first shown immediately and kept for a short
+    // minimum duration so the reveal has time to play; navigation itself is
+    // never blocked and a newer route cancels this one.
+    stageStart = performance.now();
+    PR.showStage(main, path, { period: gp });
+  } else if (hadContent) {
+    if (periodRefresh) {
+      // Do not replace the screen: keep the previous period labelled explicitly.
+      PR.showPeriodRefresh(main, prevPeriod, gp);
+    } else {
+      PR.showUpdating(main, 'Обновляем представление');
+    }
+  } else {
+    stageStart = performance.now();
+    PR.showStage(main, path, { period: gp });
+  }
+
   try {
     let html;
     if (path.startsWith('/workouts/')) {
@@ -215,12 +376,30 @@ async function renderRoute() {
       html = await fn({ q, navigate });
     }
     if (seq !== renderSeq) return;
-    main.innerHTML = html;
+    clearTimeout(procTimer);
+    if (stageStart) {
+      const remaining = stageMinMs() - (performance.now() - stageStart);
+      if (remaining > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remaining));
+        if (seq !== renderSeq) return;
+      }
+    }
+    PR.handoff(main, html);
     syncPeriodUI(q);
+    const firstVisit = !visitedPaths.has(path);
+    visitedPaths.add(path);
+    const revisit = !changedPath || !firstVisit || periodRefresh;
+    M.choreograph(main, { revisit });
+    M.ensureIndicator();
   } catch (err) {
     if (seq !== renderSeq) return;
+    clearTimeout(procTimer);
+    PR.clearStage(main);
+    main.classList.remove('is-refreshing', 'is-leaving');
+    main.removeAttribute('aria-busy');
     main.innerHTML = `${U.SectionHeader({ index: '!', title: 'Не удалось загрузить раздел', en: 'Error' })}
-      <div class="state-block error"><span class="state-title">Ошибка запроса</span><span>${escHtml(err.message || String(err))}${err.code ? ` (${escHtml(err.code)})` : ''}</span><button class="btn" id="retry-btn">Повторить</button><a class="btn" href="/settings">Настройки</a></div>`;
+      <div class="state-block error" role="alert"><span class="state-title">Ошибка запроса</span><span>${escHtml(err.message || String(err))}${err.code ? ` (${escHtml(err.code)})` : ''}</span><button class="btn" id="retry-btn">Повторить</button><a class="btn" href="/settings">Настройки</a></div>`;
+    M.ensureIndicator();
   }
 }
 
@@ -332,6 +511,8 @@ function renderTimelineRelated() {
 /* ---------- global events ---------- */
 function setupEvents() {
   document.addEventListener('click', (e) => {
+    const sbToggle = e.target.closest('#sidebar-toggle');
+    if (sbToggle) { toggleSidebar(); return; }
     const themeBtn = e.target.closest('#theme-toggle');
     if (themeBtn) { toggleTheme(); return; }
     const lagCell = e.target.closest('[data-lag-cell]');
@@ -461,6 +642,17 @@ function setupEvents() {
       return;
     }
     if (e.target.id === 'period-preset') applyPreset(e.target.value);
+    if (e.target.id === 'compare-select') {
+      try { localStorage.setItem(COMPARE_KEY, e.target.value); } catch (err) { /* noop */ }
+      document.documentElement.dataset.compare = e.target.value;
+      savePeriodState(currentPeriod?.from, currentPeriod?.to, 'custom');
+      renderRoute();
+    }
+    if (e.target.id === 'custom-from' || e.target.id === 'custom-to') {
+      const f = document.getElementById('custom-from')?.value;
+      const t = document.getElementById('custom-to')?.value;
+      if (f && t && f <= t) setPeriod(f, t);
+    }
     if (e.target.id === 'night-select') {
       const p = new URLSearchParams(location.search);
       p.set('night', e.target.value);
@@ -537,8 +729,11 @@ function setupEvents() {
 async function boot() {
   let theme = 'dark';
   try { theme = localStorage.getItem('salus_theme') || 'dark'; } catch (e) { /* noop */ }
-  applyTheme(theme);
+  M.initMotion();
+  applyTheme(theme, { animate: false });
+  setSidebar(document.documentElement.dataset.sidebar === 'collapsed');
   buildNav();
+  setupSidebarKeyboard();
   setupTooltip();
   setupEvents();
   await refreshDatasetMeta();

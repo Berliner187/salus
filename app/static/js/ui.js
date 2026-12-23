@@ -1,8 +1,9 @@
-import * as C from './charts.js';
+import * as C from './charts.js?v=4';
+import * as H from './humanize.js?v=4';
 
-const { esc, fmt, fmtInt, fmtCompact, fmtDuration } = C;
+const { esc, fmt, fmtInt, fmtDuration } = C;
 
-/* ---------- components ---------- */
+/* ---------- base components ---------- */
 export function MetricValue(value, { unit = '', nd = 1, hero = false, small = false, accent = false, kind = 'num' } = {}) {
   const cls = hero ? 'metric-hero' : 'metric-value';
   const v = value == null ? '—' : kind === 'int' ? fmtInt(value) : kind === 'duration' ? fmtDuration(value) : fmt(value, nd);
@@ -12,7 +13,6 @@ export function MetricValue(value, { unit = '', nd = 1, hero = false, small = fa
 export function MetricDelta(pct, { invert = false, suffix = '%' } = {}) {
   if (pct == null) return `<span class="delta flat">—</span>`;
   const dir = pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat';
-  const good = invert ? pct < 0 : pct > 0;
   return `<span class="delta ${dir}">${pct > 0 ? '+' : ''}${fmt(pct, 1)}${suffix}</span>`;
 }
 
@@ -40,16 +40,18 @@ export function DataSourceLabel(src) { return `<span class="panel-note">исто
 
 export function Panel({ title, kicker = '', note = '', body = '', cls = '', headExtra = '', foot = '', id = '', flush = false }) {
   return `<section class="panel ${cls}" ${id ? `id="${id}"` : ''}>
-    ${(title || kicker || headExtra) ? `<header class="panel-head"><div>${kicker ? `<div class="panel-kicker">${esc(kicker)}</div>` : ''}${title ? `<h2 class="panel-title">${esc(title)}</h2>` : ''}${note ? `<div class="panel-note" style="margin-top:4px">${esc(note)}</div>` : ''}</div><div class="row" style="gap:8px">${headExtra}</div></header>` : ''}
+    ${(title || kicker || headExtra) ? `<header class="panel-head"><div>${kicker ? `<div class="panel-kicker">${kicker}</div>` : ''}${title ? `<h2 class="panel-title">${esc(title)}</h2>` : ''}${note ? `<div class="panel-note" style="margin-top:4px">${esc(note)}</div>` : ''}</div><div class="row" style="gap:8px">${headExtra}</div></header>` : ''}
     ${flush ? body : `<div class="panel-body">${body}</div>`}
     ${foot ? `<div class="panel-foot">${foot}</div>` : ''}
   </section>`;
 }
 
+/* Section header: kicker "01 / PHYSIOLOGICAL STATE", H1, serif subtitle. */
 export function SectionHeader({ index, title, en, lead = '', side = '' }) {
+  const kicker = [index, en ? String(en).toUpperCase() : ''].filter(Boolean).join(' / ');
   return `<div class="page-head">
     <div>
-      <div class="page-kicker">${esc(index)}${title ? ` · ${esc(String(title).toUpperCase())}` : ''}</div>
+      <div class="page-kicker">${esc(kicker)}</div>
       <h1 class="page-title">${esc(title)}</h1>
       ${lead ? `<p class="page-sub">${esc(lead)}</p>` : ''}
     </div>
@@ -79,26 +81,70 @@ export function InsightBlock(items) {
   return `<div class="insight-list">${items.map((it, i) => `<div class="insight"><span class="idx">${String(i + 1).padStart(2, '0')}</span><span>${esc(it.text)}</span></div>`).join('')}</div>`;
 }
 
-export function RecoveryHero(rec) {
-  const score = rec?.available ? rec.score : null;
-  const meter = score != null ? `<div class="recovery-meter" aria-hidden="true"><div class="fill" style="width:${Math.max(0, Math.min(100, score))}%"></div></div>` : '';
-  const trend = rec?.trend != null ? `${rec.trend > 0 ? '+' : ''}${fmt(rec.trend, 1)} к медиане` : '—';
-  const status = rec?.available ? (score >= 60 ? 'выше базы' : score >= 40 ? 'около базы' : 'ниже базы') : 'формирование';
-  return `<div class="recovery-hero">
-    <div>
-      <div class="panel-kicker">Индекс восстановления · SALUS v${esc(rec?.version || '1.0')}</div>
-      <div class="recovery-score"><span class="v">${score == null ? '—' : fmt(score, 0)}</span><span class="u">/ 100 · ${esc(status)}</span></div>
-      ${meter}
-      <div class="metric-meta" style="margin-top:12px">
-        ${rec?.available ? `<span>Готовность ${fmt(rec.readiness, 0)}</span><span>Баланс сна ${fmt(rec.sleepBalance, 0)}%</span><span>Тренд ${esc(trend)}</span>` : ''}
-      </div>
-    </div>
-    <div class="air-note">${rec?.available ? esc(rec.formula) : esc(rec?.reason || 'Нет достаточной истории')}<br><span style="opacity:.8">${esc(rec?.caveat || '')}</span></div>
-  </div>`;
-}
-
 export function ChartPanel({ title, kicker = '', note = '', chart, legend = '', extra = '', foot = '', cls = '' }) {
-  return Panel({ title, kicker, note, body: chart, headExtra: extra, foot: (legend || '') + (foot ? `<div style="margin-top:8px">${foot}</div>` : ''), cls });
+  return Panel({ title, kicker, note, body: `<div class="chart-frame">${chart}</div>`, headExtra: extra, foot: (legend || '') + (foot ? `<div style="margin-top:8px">${foot}</div>` : ''), cls });
 }
 
-export { C };
+/* ---------- v3 editorial / instrument components ---------- */
+export function MethodDetails(summary, body, { open = false } = {}) {
+  return `<details class="method"${open ? ' open' : ''}><summary>${esc(summary)}</summary><div class="method-body air-note">${body}</div></details>`;
+}
+
+export function ConfidenceLine(text, level = '') {
+  if (!text) return '';
+  return `<div class="confidence"><span>Достоверность</span><b>${esc(text)}</b></div>`;
+}
+
+export function TrendGlyph(points) {
+  return C.trendGlyph(points);
+}
+
+/* Research card — editorial composition for one hypothesis.
+   Answers 4 questions: what happens, how much changed, why, how reliable. */
+export function ResearchCard({ h, sys, isMain = false, evidenceHtml = '', linksHtml = '', layout = 'split' }) {
+  if (!h) return '';
+  const levelCls = (h.level === 'sustained' || h.level === 'repeated') ? 'solid' : (h.level === 'insufficient' || h.level === 'none') ? 'dash' : '';
+  const period = h.period ? `${esc(h.period.from.split('-').reverse().join('.'))} — ${esc(h.period.to.split('-').reverse().join('.'))}` : '—';
+  const win = h.analysisWindow ? `${esc(h.analysisWindow.from.split('-').reverse().join('.'))} — ${esc(h.analysisWindow.to.split('-').reverse().join('.'))} · ${h.analysisWindow.days} дн.` : '—';
+  const headline = isMain
+    ? `<div class="research-spread-head">
+        <div style="min-width:0">
+          <div class="research-kicker">Главное наблюдение · ${esc(period)}</div>
+          <h2 class="research-title">${esc(h.title)}</h2>
+          <p class="research-verdict">${esc(h.verdict)}</p>
+          <div class="research-meta"><span>окно анализа ${win}</span><span>признаки сохраняются ${h.persistenceDays || 0} дн.</span><span>${esc(H.levelExplanation(h))}</span></div>
+        </div>
+        <div class="row" style="gap:8px;flex-shrink:0"><span class="badge ${levelCls}">${esc(h.levelLabel)}</span></div>
+      </div>`
+    : `<div class="row between" style="gap:10px;align-items:flex-start"><div><div class="panel-kicker">Гипотеза ${esc(h.id)} · ${esc(period)}</div><h3 class="panel-title" style="font-size:20px">${esc(h.title)}</h3></div><span class="badge ${levelCls}">${esc(h.levelLabel)}</span></div>`;
+  const body = isMain
+    ? `<div class="research-body">
+        <div>
+          <div class="research-evidence-title">Визуальные доказательства</div>
+          ${evidenceHtml || '<span class="air-note">Нет доступных сигналов для оценки.</span>'}
+        </div>
+        <div class="research-aside">
+          ${h.alternatives?.length ? `<div><div class="research-evidence-title">Альтернативные объяснения</div><ul class="alt-list">${h.alternatives.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+          ${h.limitations?.length ? `<div><div class="research-evidence-title">Ограничения</div><ul class="alt-list">${h.limitations.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+          ${linksHtml || ''}
+          ${MethodDetails('Методология и расчёт', `${esc(h.method || '')} Версия движка ${esc(sys?.engineVersion || '2.0')}. Статистическое отклонение не является медицинской оценкой.`)}
+        </div>
+      </div>`
+    : `<p class="secondary" style="margin:8px 0 0;font-size:13.5px;line-height:1.55">${esc(h.verdict)}</p>
+       <div class="metric-meta"><span>подтверждает: ${h.support?.length || 0}</span><span>противоречит: ${h.contradict?.length || 0}</span><span>недостаёт: ${h.missing?.length || 0}</span><span>наблюдение ${h.persistenceDays || 0} дн.</span></div>
+       ${MethodDetails('Доказательства и метод', `${evidenceHtml || ''}<div class="air-note" style="margin-top:8px">${esc(h.method || '')}</div>`)}`;
+  return `<section class="research-spread${isMain ? '' : ' research-card-mini'}" style="${isMain ? '' : 'padding:18px 20px'}">${headline}${body}</section>`;
+}
+
+/* Compact reference-style metric tile */
+export function ObsTile({ label, value, unit = '', human = '', spark = null, href = null, sparkNd = 0, sparkUnit = '', vt = '' }) {
+  const inner = `<span class="obs-tile-label">${esc(label)}</span>
+    <span class="obs-tile-value"><span class="v">${esc(value == null ? '—' : value)}</span>${unit ? `<span class="u">${esc(unit)}</span>` : ''}</span>
+    ${human ? `<span class="obs-tile-human">${esc(human)}</span>` : ''}
+    ${spark ? `<span class="obs-tile-spark">${C.sparkline(spark, { unit: sparkUnit || unit, nd: sparkNd })}</span>` : ''}`;
+  const vtStyle = vt ? ` style="view-transition-name:${esc(vt)}"` : '';
+  if (href) return `<a class="obs-tile" href="${href}"${vtStyle} data-vt="${esc(vt)}">${inner}</a>`;
+  return `<div class="obs-tile"${vtStyle}>${inner}</div>`;
+}
+
+export { C, H };

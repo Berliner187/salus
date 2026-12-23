@@ -1,5 +1,5 @@
-import * as C from './charts.js';
-import * as U from './ui.js';
+import * as C from './charts.js?v=4';
+import * as U from './ui.js?v=4';
 
 const { esc, fmt } = C;
 

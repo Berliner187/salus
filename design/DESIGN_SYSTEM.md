@@ -45,8 +45,8 @@
 ## 4. Семантика состояния
 Состояние кодируется несколькими способами: цвета строго независимы от смысла; стрелки/штриховки/маркеры/подпись. `no data` — пунктир и `—`, не ноль.
 
-## 5. Архитектура интерфейса
-16 разделов: Overview, Cardiovascular, Sleep, Recovery, Activity, Workouts, Respiratory, Body, Mobility, Environment, Trends, Correlations, Timeline, Reports, Data Lab, Settings. Навигация — сверху, нумерованная (01–16), заголовки разделов в верхней панели.
+## 5. Архитектура интерфейса (v3.0)
+16 разделов сгруппированы в левом сайдбаре (236 px, свёрнутый — 64 px; состояние сохраняется): **Обзор** (01), **Физиология** (02 Сердце, 03 Сон, 04 Восстановление, 07 Дыхание, 08 Тело), **Поведение** (05 Активность, 06 Тренировки, 09 Мобильность, 10 Среда), **Исследование** (11 Тренды, 12 Связи, 13 Хронология, 14 Отчёты, 15 Лаборатория), **Система** (16 Настройки). Маршруты и номера сохранены. Шапка закреплена и содержит название раздела, глобальный период, даты, период сравнения, статус последнего импорта и тему. Рабочая область использует всю ширину: 12 колонок, отступы 24–56 px, интервалы 16–24 px, контрольные точки 1280/1440/1920/2560. Текст локально ограничен 60–78ch.
 
 ## 6. Компонентная система (реализованные)
 MetricValue · MetricCard · MetricInline · MetricComparison · MetricDelta · MetricRange · BaselineBand · TrendIndicator · StatusIndicator · DataSourceLabel · DataQualityIndicator · ChartContainer · ChartLegend · ChartTooltip · ChartCrosshair · ChartAnnotation · TimeRangeSelector · DateNavigator · MetricSelector · ComparisonSelector · UnitSelector · SectionHeader · EditorialHeader · ReportBlock · InsightBlock · EventMarker · DataTable · EmptyState · LoadingState · ErrorState · PermissionState · SyncStatus · ExportControl · RadialClock · Heatmap · Hypnogram · Sparkline · LineChart · RangeBand · StackedBar · Histogram · BulletChart · ScatterPlot · Waterfall · RouteMap · ElevationProfile · SmallMultiples · SlopeChart · DataCoverage · CircadianDial · HumanStateAtlas.
@@ -78,3 +78,16 @@ WCAG 2.2 AA: контраст, клавиатура, видимый focus, aria-
 
 ## 14. Обязательные артефакты
 BRAND_IDENTITY.md · DESIGN_PHILOSOPHY.md · DESIGN_SYSTEM.md · tokens.json · METRIC_CATALOG.md · DATA_AVAILABILITY.md · VISUALIZATION_CATALOG.md · ANALYTICS_METHODOLOGY.md · SVG-версии логотипа и знака · Демонстрационная галерея в `/#/gallery` · Реализованные экраны · Отчёт о проверках (README).
+
+
+## 15. Кинетическая система (v4)
+- Motion-токены и режимы интенсивности — в `app/static/css/tokens.css` (`--dur-*`, `--ease-*`, `--spring-*`, `data-motion="full|reduced|off"`).
+- Компоненты движения: MotionProvider (`motion.js`), SharedIndicator (плашка активного раздела), PageTransition/StaggerGroup (хореография), AnimatedNumber/odometer, AnimatedChart, ExpandablePanel, MotionTooltip, SkeletonTransition, Shared date highlight, View Transition для темы.
+- Технологии без внешних библиотек: CSS transitions/animations, Web Animations API, rAF, IntersectionObserver, View Transition API; пружины через CSS `linear()` с cubic-bezier fallback.
+- Анимации используют `transform`/`opacity`, отменяются при новом рендере и уважают `prefers-reduced-motion` и пользовательскую настройку. Подробности и ограничения — `design/MOTION_REPORT.md`.
+
+
+## 16. Typographic Processing Sequence (v1.0)
+- Загрузка разделов оформлена фирменным компонентом `ProcessingStage` (`app/static/js/processing.js`, `app/static/css/processing.css`): технический индекс, крупный латинский заголовок раздела, русская подпись операции, координатная сетка, деликатный индикатор неопределённой длительности.
+- Для каждого из 16 разделов закреплён свой латинский заголовок и один из четырёх паттернов: **A** Editorial Reveal (физиология/обзор), **B** Signal Scanner (поведение), **C** Archive Index (исследование), **D** Kinetic Assembly (лаборатория/настройки).
+- Заставка появляется только при загрузке дольше 150 ms, не блокирует сайдбар и шапку, не использует спиннеры/проценты/skeleton. Обновление периода сохраняет старый контент с явной строкой «запрошен период / на экране данные за». Подробности: `design/PROCESSING_REPORT.md`.

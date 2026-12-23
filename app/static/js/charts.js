@@ -205,7 +205,7 @@ export function lineChart({ points = [], unit = '', height = 280, width = 960, l
       const b = baseByBucket.get(p.bucket);
       if (b) lines.push(`норма ${fmt(b.low, nd)}–${fmt(b.high, nd)} (медиана ${fmt(b.median, nd)})`);
       if (p.count === 0) lines.push('нет измерений');
-      out += `<rect class="hit" x="${(x(d.i) - hitW / 2).toFixed(1)}" y="${plot.y0}" width="${hitW.toFixed(1)}" height="${plot.h}" ${tipAttr(fmtDateLong(p.bucket), lines)}/>`;
+      out += `<rect class="hit" data-bucket="${esc(p.bucket)}" x="${(x(d.i) - hitW / 2).toFixed(1)}" y="${plot.y0}" width="${hitW.toFixed(1)}" height="${plot.h}" ${tipAttr(fmtDateLong(p.bucket), lines)}/>`;
     }
   }
   out += '</svg>';
@@ -1284,6 +1284,344 @@ export function echoRadar({ axes = [], series = [], width = 540, height = 440, l
       if (si === 0) out += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3" fill="var(--text)" ${tipAttr(sr.label, [`${axes[i].label}: z ${sr.values[axes[i].key] > 0 ? '+' : ''}${fmt(sr.values[axes[i].key], 2)}`])}/>`;
     });
   });
+  out += '</svg>';
+  return out;
+}
+
+/* =====================================================================
+   v3 pattern library — documented data↔visual mapping (design/VISUALIZATION_CATALOG.md)
+   ===================================================================== */
+
+/* Instrument Gauge: segmented 180° scale, filled segments = value / max. */
+export function instrumentGauge({ value = null, min = 0, max = 100, segments = 26, width = 440, height = 196, label = 'Измерительный прибор', unit = '', marker = null, markerLabel = '', bands = [] } = {}) {
+  const cx = width / 2, cy = height - 26;
+  const r = Math.min(width / 2 - 36, height - 60);
+  const sw = 12;
+  const frac = value == null ? null : Math.max(0, Math.min(1, (value - min) / (max - min || 1)));
+  const ang = (f) => Math.PI + Math.PI * f;
+  const pt = (f, rr = r) => [cx + Math.cos(ang(f)) * rr, cy + Math.sin(ang(f)) * rr];
+  const arc = (f0, f1, rr, stroke, swid = sw, opacity = 1) => {
+    const [x0, y0] = pt(f0, rr), [x1, y1] = pt(f1, rr);
+    return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${rr} ${rr} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${swid}" opacity="${opacity}" stroke-linecap="butt"/>`;
+  };
+  let out = `<svg class="chart gauge-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  // optional reference bands (e.g. personal normal range)
+  for (const b of bands || []) {
+    const f0 = Math.max(0, Math.min(1, (b.from - min) / (max - min || 1)));
+    const f1 = Math.max(0, Math.min(1, (b.to - min) / (max - min || 1)));
+    if (f1 > f0) out += arc(f0, f1, r + 12, 'var(--border-strong)', 2, 0.8);
+  }
+  for (let i = 0; i < segments; i++) {
+    const f0 = i / segments + 0.008, f1 = (i + 1) / segments - 0.008;
+    const on = frac != null && (i + 0.5) / segments <= frac;
+    out += arc(f0, f1, r, on ? 'var(--data-1)' : 'var(--border)', sw);
+  }
+  // ticks
+  for (let i = 0; i <= 4; i++) {
+    const f = i / 4;
+    const [tx, ty] = pt(f, r - 22);
+    out += `<text x="${tx.toFixed(1)}" y="${(ty + 3).toFixed(1)}" text-anchor="middle" style="font-size:9.5px">${esc(fmt(min + (max - min) * f, 0))}</text>`;
+  }
+  if (marker != null) {
+    const f = Math.max(0, Math.min(1, (marker - min) / (max - min || 1)));
+    const [mx, my] = pt(f, r + 20);
+    const [ix, iy] = pt(f, r - 2);
+    out += `<line x1="${ix.toFixed(1)}" y1="${iy.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="var(--text-secondary)" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+    out += `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="3" fill="none" stroke="var(--text-secondary)" stroke-width="1.2"/>`;
+  }
+  if (frac != null) {
+    const a = ang(frac);
+    const nx = cx + Math.cos(a) * (r - 26), ny = cy + Math.sin(a) * (r - 26);
+    const ex = cx + Math.cos(a) * (r + 10), ey = cy + Math.sin(a) * (r + 10);
+    out += `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="var(--text)" stroke-width="1.6"/>`;
+    out += `<circle cx="${cx}" cy="${cy}" r="3.5" fill="var(--text)"/>`;
+    out += `<text x="${cx}" y="${(cy - 34).toFixed(1)}" text-anchor="middle" style="font-size:34px;fill:var(--text);font-weight:500;letter-spacing:-.04em">${esc(value != null ? fmt(value, 0) : '—')}</text>`;
+    if (unit) out += `<text x="${cx}" y="${(cy - 14).toFixed(1)}" text-anchor="middle" style="font-size:10px">${esc(unit)}</text>`;
+  } else {
+    out += `<text x="${cx}" y="${(cy - 28).toFixed(1)}" text-anchor="middle" style="font-size:12px">${esc('Пока недостаточно измерений для сравнения')}</text>`;
+  }
+  if (markerLabel) out += `<text x="${width - 12}" y="14" text-anchor="end" style="font-size:9px">${esc(markerLabel)}</text>`;
+  out += '</svg>';
+  return out;
+}
+
+/* Personal Range: horizontal axis, band [low..high], median tick, current value marker. */
+export function personalRange({ value = null, baseline = null, unit = '', nd = 1, width = 440, height = 104, label = 'Положение в персональном диапазоне', format = null } = {}) {
+  const f = format || ((v) => fmt(v, nd));
+  const m = { l: 18, r: 18, t: 30, b: 26 };
+  const W = width - m.l - m.r;
+  const y = 46;
+  let lo, hi;
+  if (baseline && baseline.low != null && baseline.high != null) {
+    lo = baseline.low; hi = baseline.high;
+    if (value != null) { lo = Math.min(lo, value); hi = Math.max(hi, value); }
+    const pad = (hi - lo) * 0.18 || Math.abs(hi) * 0.1 || 1;
+    lo -= pad; hi += pad;
+  } else if (value != null) {
+    const pad = Math.abs(value) * 0.2 || 1; lo = value - pad; hi = value + pad;
+  } else { lo = 0; hi = 1; }
+  const x = (v) => m.l + ((v - lo) / (hi - lo)) * W;
+  const { ticks } = niceTicks(lo, hi, 4);
+  let out = `<svg class="chart range-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  out += `<line class="axis-line" x1="${m.l}" x2="${width - m.r}" y1="${y}" y2="${y}"/>`;
+  for (const t of ticks) {
+    if (t < lo - 1e-9 || t > hi + 1e-9) continue;
+    const px = x(t);
+    out += `<line class="grid-line" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${y - 4}" y2="${y + 4}"/>`;
+    out += `<text x="${px.toFixed(1)}" y="${y + 20}" text-anchor="middle" style="font-size:9.5px">${esc(f(t))}</text>`;
+  }
+  if (baseline && baseline.low != null && baseline.high != null) {
+    const x0 = x(baseline.low), x1 = x(baseline.high);
+    out += `<rect x="${x0.toFixed(1)}" y="${y - 9}" width="${Math.max(1, x1 - x0).toFixed(1)}" height="18" fill="var(--data-2)" opacity="0.16"/>`;
+    out += `<line x1="${x0.toFixed(1)}" x2="${x0.toFixed(1)}" y1="${y - 11}" y2="${y + 11}" stroke="var(--data-2)" stroke-width="1"/>`;
+    out += `<line x1="${x1.toFixed(1)}" x2="${x1.toFixed(1)}" y1="${y - 11}" y2="${y + 11}" stroke="var(--data-2)" stroke-width="1"/>`;
+    if (baseline.median != null) out += `<line x1="${x(baseline.median).toFixed(1)}" x2="${x(baseline.median).toFixed(1)}" y1="${y - 13}" y2="${y + 13}" stroke="var(--text-secondary)" stroke-width="1" stroke-dasharray="3 3"/>`;
+  } else {
+    out += `<text x="${width / 2}" y="${y - 18}" text-anchor="middle" style="font-size:11px">Персональный диапазон формируется</text>`;
+  }
+  if (value != null) {
+    const vx = x(value);
+    out += `<line x1="${vx.toFixed(1)}" x2="${vx.toFixed(1)}" y1="${y - 22}" y2="${y + 14}" stroke="var(--text)" stroke-width="1.6"/>`;
+    out += `<path d="M${vx.toFixed(1)} ${y - 26} l-6 -9 h12 z" fill="var(--text)"/>`;
+    out += `<rect x="${Math.max(m.l, Math.min(width - m.r - 76, vx - 38)).toFixed(1)}" y="2" width="76" height="17" fill="var(--surface)" stroke="var(--border-strong)" stroke-width="0.8"/>`;
+    out += `<text x="${Math.max(m.l + 38, Math.min(width - m.r - 38, vx)).toFixed(1)}" y="14" text-anchor="middle" style="font-size:10px;fill:var(--text)">${esc(f(value))}${unit ? ' ' + esc(unit) : ''}</text>`;
+  }
+  out += '</svg>';
+  return out;
+}
+
+/* Deviation Ruler: linear ±maxZ scale with ±1σ band and markers for current/previous. */
+export function deviationRuler({ z = null, previous = null, width = 440, height = 86, maxZ = 2.5, label = 'Шкала отклонения' } = {}) {
+  const m = { l: 18, r: 18 }; const W = width - m.l - m.r; const y = 38;
+  const x = (v) => m.l + ((Math.max(-maxZ, Math.min(maxZ, v)) + maxZ) / (2 * maxZ)) * W;
+  let out = `<svg class="chart ruler-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  out += `<rect x="${x(-1).toFixed(1)}" y="${y - 6}" width="${(x(1) - x(-1)).toFixed(1)}" height="12" fill="var(--data-2)" opacity="0.14"/>`;
+  out += `<line class="axis-line" x1="${m.l}" x2="${width - m.r}" y1="${y}" y2="${y}"/>`;
+  out += `<line x1="${x(0).toFixed(1)}" x2="${x(0).toFixed(1)}" y1="${y - 8}" y2="${y + 8}" stroke="var(--border-strong)" stroke-dasharray="2 2"/>`;
+  for (const t of [-2, -1, 0, 1, 2]) {
+    const px = x(t);
+    out += `<line class="grid-line" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${y - 4}" y2="${y + 4}"/>`;
+    out += `<text x="${px.toFixed(1)}" y="${y + 24}" text-anchor="middle" style="font-size:9.5px">${t > 0 ? '+' : ''}${t}</text>`;
+  }
+  out += `<text x="${m.l}" y="${y + 42}" style="font-size:9px;fill:var(--text-muted)">ниже обычного</text>`;
+  out += `<text x="${width - m.r}" y="${y + 42}" text-anchor="end" style="font-size:9px;fill:var(--text-muted)">выше обычного</text>`;
+  if (previous != null) {
+    out += `<circle cx="${x(previous).toFixed(1)}" cy="${y}" r="4.5" fill="none" stroke="var(--text-secondary)" stroke-width="1.2"/>`;
+  }
+  if (z != null) {
+    out += `<line x1="${x(z).toFixed(1)}" x2="${x(z).toFixed(1)}" y1="${y - 18}" y2="${y + 10}" stroke="var(--text)" stroke-width="1.8"/>`;
+    out += `<path d="M${x(z).toFixed(1)} ${y - 22} l-5 -8 h10 z" fill="var(--text)"/>`;
+    out += `<text x="${x(z).toFixed(1)}" y="${y - 34}" text-anchor="middle" style="font-size:10px;fill:var(--text)">z ${z > 0 ? '+' : ''}${fmt(z, 2)}</text>`;
+  } else {
+    out += `<text x="${width / 2}" y="${y - 14}" text-anchor="middle" style="font-size:10px">пока недостаточно измерений для сравнения</text>`;
+  }
+  out += '</svg>';
+  return out;
+}
+
+/* Distribution Fingerprint: histogram + personal band + median + rug of observations. */
+export function distributionFingerprint({ bins = [], values = [], median = null, low = null, high = null, unit = '', width = 440, height = 124, nd = 1 } = {}) {
+  const m = { l: 18, r: 18, t: 16, b: 24 };
+  const W = width - m.l - m.r, H = height - m.t - m.b;
+  const vs = (values || []).filter((v) => v != null);
+  const src = bins?.length ? bins : [];
+  if (!src.length && !vs.length) return `<svg class="chart fingerprint-svg" viewBox="0 0 ${width} ${height}" aria-label="Распределение отсутствует"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" style="font-size:11px">Недостаточно измерений для распределения</text></svg>`;
+  const allX = src.length ? [...src.map((b) => b.from), ...src.map((b) => b.to)] : vs;
+  let lo = Math.min(...allX), hi = Math.max(...allX);
+  if (low != null) lo = Math.min(lo, low); if (high != null) hi = Math.max(hi, high);
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  const x = (v) => m.l + ((v - lo) / (hi - lo)) * W;
+  const counts = src.length ? src : [{ from: lo, to: hi, count: vs.length }];
+  const maxC = Math.max(...counts.map((b) => b.count), 1);
+  let out = `<svg class="chart fingerprint-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Распределение измерений">`;
+  if (low != null && high != null) out += `<rect x="${x(low).toFixed(1)}" y="${m.t}" width="${Math.max(1, x(high) - x(low)).toFixed(1)}" height="${H}" fill="var(--data-2)" opacity="0.10"/>`;
+  counts.forEach((b) => {
+    const bx = x(b.from), bw = Math.max(1, x(b.to) - bx - 1);
+    const bh = (b.count / maxC) * H;
+    out += `<rect x="${bx.toFixed(1)}" y="${(m.t + H - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="var(--data-1)" opacity="0.78" ${tipAttr(`${fmt(b.from, nd)}–${fmt(b.to, nd)} ${unit}`, [`измерений: ${b.count}`])}/>`;
+  });
+  if (median != null) out += `<line x1="${x(median).toFixed(1)}" x2="${x(median).toFixed(1)}" y1="${m.t - 4}" y2="${m.t + H}" stroke="var(--text)" stroke-width="1.4" stroke-dasharray="4 3"/>`;
+  if (vs.length && vs.length <= 140) vs.forEach((v) => { out += `<line x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="${m.t + H - 5}" y2="${m.t + H}" stroke="var(--data-2)" stroke-width="1" opacity="0.8"/>`; });
+  const { ticks } = niceTicks(lo, hi, 4);
+  for (const t of ticks) {
+    if (t < lo - 1e-9 || t > hi + 1e-9) continue;
+    out += `<text x="${x(t).toFixed(1)}" y="${height - 6}" text-anchor="middle" style="font-size:9.5px">${esc(fmt(t, nd))}</text>`;
+  }
+  out += '</svg>';
+  return out;
+}
+
+/* Signal Strips: synchronous tracks on a shared time axis (independent y-scale per track). */
+export function signalStrips({ tracks = [], width = 960, height = null, label = 'Синхронные дорожки показателей' } = {}) {
+  const rows = tracks.filter((t) => (t.points || []).some((p) => p.value != null));
+  if (!rows.length) return `<svg class="chart strips-svg" viewBox="0 0 ${width} 90" aria-label="${esc(label)}"><text x="${width / 2}" y="46" text-anchor="middle" style="font-size:11px">Недостаточно одновременных измерений</text></svg>`;
+  const left = 112, right = 12, top = 10, rowH = 48, gap = 14;
+  const H = height || top + rows.length * (rowH + gap) + 18;
+  const W = width - left - right;
+  const n = Math.max(...rows.map((t) => t.points.length));
+  const x = (i) => left + (n <= 1 ? W / 2 : (i / (n - 1)) * W);
+  let out = `<svg class="chart strips-svg" viewBox="0 0 ${width} ${H}" role="img" aria-label="${esc(label)}">`;
+  rows.forEach((t, ri) => {
+    const y0 = top + ri * (rowH + gap);
+    const vals = t.points.map((p) => p.value).filter((v) => v != null);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (lo === hi) { lo -= Math.abs(lo) * 0.08 || 1; hi += Math.abs(hi) * 0.08 || 1; }
+    const y = (v) => y0 + rowH - ((v - lo) / (hi - lo)) * rowH;
+    out += `<text x="${left - 10}" y="${y0 + 13}" text-anchor="end" style="font-size:10px;fill:var(--text-secondary)">${esc(t.label)}</text>`;
+    out += `<text x="${left - 10}" y="${y0 + 27}" text-anchor="end" style="font-size:9px">${vals.length ? `${esc(fmt(Math.min(...vals), t.nd ?? 0))}–${esc(fmt(Math.max(...vals), t.nd ?? 0))} ${esc(t.unit || '')}` : ''}</text>`;
+    out += `<rect x="${left}" y="${y0}" width="${W}" height="${rowH}" fill="none" stroke="var(--grid)" stroke-width="1"/>`;
+    if (t.baseline && t.baseline.low != null && t.baseline.high != null) {
+      const by0 = Math.max(y0, y(t.baseline.high)), by1 = Math.min(y0 + rowH, y(t.baseline.low));
+      if (by1 > by0) out += `<rect x="${left}" y="${by0.toFixed(1)}" width="${W}" height="${(by1 - by0).toFixed(1)}" fill="var(--data-2)" opacity="0.13"/>`;
+    }
+    let d = '', pen = false;
+    t.points.forEach((p, i) => {
+      if (p.value == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.value).toFixed(1)} `;
+      pen = true;
+    });
+    out += `<path d="${d}" fill="none" stroke="var(--data-${ri === 0 ? 1 : 2})" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    // hit areas on a sparse subset
+    const step = Math.max(1, Math.ceil(n / 40));
+    t.points.forEach((p, i) => {
+      if (i % step || p.value == null) return;
+      out += `<rect class="hit" x="${(x(i) - W / n / 2).toFixed(1)}" y="${y0}" width="${Math.max(4, W / n).toFixed(1)}" height="${rowH}" ${tipAttr(t.bucket ? t.bucket(p.bucket) : String(p.bucket || ''), [`${t.label}: ${fmt(p.value, t.nd ?? 0)} ${t.unit || ''}`])}/>`;
+    });
+  });
+  const axisY = top + rows.length * (rowH + gap) - 4;
+  const first = rows[0].points;
+  const maxLabels = 6;
+  const labelStep = Math.max(1, Math.ceil(n / maxLabels));
+  for (let i = 0; i < n; i += labelStep) {
+    const p = first[i];
+    out += `<text x="${x(i).toFixed(1)}" y="${axisY + 10}" text-anchor="middle" style="font-size:9.5px">${esc(p ? fmtBucket(p.bucket) : '')}</text>`;
+  }
+  out += '</svg>';
+  return out;
+}
+
+/* Trend Glyph: compact normalized spark with end dot and direction. */
+export function trendGlyph(points = [], { width = 34, height = 13 } = {}) {
+  const vals = (points || []).map((p) => p?.value ?? p).filter((v) => v != null);
+  if (vals.length < 2) return '<span class="trend-glyph" aria-hidden="true">—</span>';
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const r = hi - lo || 1;
+  const d = vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${(2 + (i / (vals.length - 1)) * (width - 4)).toFixed(1)} ${(height - 2 - ((v - lo) / r) * (height - 4)).toFixed(1)}`).join(' ');
+  const last = vals[vals.length - 1];
+  const ly = height - 2 - ((last - lo) / r) * (height - 4);
+  return `<span class="trend-glyph" aria-hidden="true"><svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${width - 2}" cy="${ly.toFixed(1)}" r="1.8" fill="currentColor"/></svg></span>`;
+}
+
+/* Comparative Silhouette: overlay several normalized profiles on a shared categorical axis. */
+export function comparativeSilhouette({ series = [], width = 440, height = 136, label = 'Сравнение профилей' } = {}) {
+  const rows = (series || []).filter((s) => (s.values || []).some((v) => v != null));
+  if (!rows.length) return `<svg class="chart silhouette-svg" viewBox="0 0 ${width} ${height}" aria-label="${esc(label)}"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" style="font-size:11px">Нет данных для сравнения</text></svg>`;
+  const m = { l: 22, r: 14, t: 16, b: 22 };
+  const W = width - m.l - m.r, H = height - m.t - m.b;
+  const n = Math.max(...rows.map((r) => r.values.length));
+  const x = (i) => m.l + (n <= 1 ? W / 2 : (i / (n - 1)) * W);
+  let out = `<svg class="chart silhouette-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  out += `<line class="axis-line" x1="${m.l}" x2="${width - m.r}" y1="${m.t + H}" y2="${m.t + H}"/>`;
+  rows.forEach((s, si) => {
+    const vals = s.values;
+    const norm = s.normalize === 'row' ? null : vals;
+    if (norm) {
+      const got = norm.filter((v) => v != null);
+      const lo = Math.min(...got, 0), hi = Math.max(...got, 1);
+      var y = (v) => m.t + H - ((v - lo) / (hi - lo || 1)) * H;
+    } else {
+      var y = (v) => m.t + H - v * H;
+    }
+    let d = '', pen = false;
+    vals.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+      pen = true;
+    });
+    const dash = s.dashed ? 'stroke-dasharray="5 3"' : si === 2 ? 'stroke-dasharray="2 3"' : '';
+    out += `<path d="${d}" fill="none" stroke="var(--data-${Math.min(3, si + 1)})" stroke-width="${si === 0 ? 1.8 : 1.3}" ${dash} stroke-linejoin="round" stroke-linecap="round"/>`;
+  });
+  out += '</svg>';
+  return out;
+}
+
+/* Sleep Timing Distribution: one row per night on a 18:00→18:00 axis, midpoint marker. */
+export function sleepTimingBands({ nights = [], width = 440, height = 176, label = 'Распределение времени сна' } = {}) {
+  const rows = (nights || []).filter((n) => n.bedtime && n.wakeTime).slice(-28);
+  if (!rows.length) return `<svg class="chart silhouette-svg" viewBox="0 0 ${width} ${height}" aria-label="${esc(label)}"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" style="font-size:11px">Нет ночей с временем сна</text></svg>`;
+  const m = { l: 34, r: 10, t: 12, b: 24 };
+  const W = width - m.l - m.r, H = height - m.t - m.b;
+  const rowH = Math.max(2, H / rows.length);
+  const hourOf = (iso) => { const d = new Date(iso); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
+  const toAxis = (h) => { let v = (h - 18 + 24) % 24; return v; };
+  const x = (h) => m.l + (h / 24) * W;
+  let out = `<svg class="chart silhouette-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  for (const h of [18, 0, 6, 12]) {
+    const px = x(toAxis(h));
+    out += `<line class="grid-line" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${m.t}" y2="${m.t + H}"/>`;
+    out += `<text x="${px.toFixed(1)}" y="${height - 7}" text-anchor="middle" style="font-size:9.5px">${String(h).padStart(2, '0')}:00</text>`;
+  }
+  rows.forEach((n, i) => {
+    const b = new Date(n.bedtime), w = new Date(n.wakeTime);
+    const dur = Math.max(0.05, (w - b) / 3600000);
+    const start = toAxis(hourOf(n.bedtime));
+    const end = Math.min(24, start + dur);
+    const y = m.t + i * rowH;
+    const bh = Math.max(2, rowH - 1.5);
+    out += `<rect x="${x(start).toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(1, x(end) - x(start)).toFixed(1)}" height="${bh.toFixed(1)}" fill="var(--data-1)" opacity="${i === rows.length - 1 ? 0.95 : 0.55}" ${tipAttr(n.date || '', [`сон ${fmt(n.totalAsleepMin ?? dur * 60, 0)} мин`, `засыпание ${n.bedtime.slice(11, 16)} · пробуждение ${n.wakeTime.slice(11, 16)}`])}/>`;
+    const mid = (start + end) / 2;
+    out += `<line x1="${x(mid).toFixed(1)}" x2="${x(mid).toFixed(1)}" y1="${y.toFixed(1)}" y2="${(y + bh).toFixed(1)}" stroke="var(--surface)" stroke-width="1"/>`;
+  });
+  out += '</svg>';
+  return out;
+}
+
+/* Volume Scale: segmented linear scale for activity volume + target line. */
+export function volumeScale({ value = null, target = null, max = null, unit = 'шагов', width = 440, height = 86, segments = 32, label = 'Шкала объёма нагрузки' } = {}) {
+  const m = { l: 12, r: 12 }; const W = width - m.l - m.r;
+  const hi = max || Math.max((value || 0) * 1.25, (target || 0) * 1.1, 1);
+  const frac = value == null ? null : Math.max(0, Math.min(1, value / hi));
+  const y = 38, h = 12;
+  let out = `<svg class="chart ruler-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  for (let i = 0; i < segments; i++) {
+    const x = m.l + (i / segments) * W;
+    const w = W / segments - 1.5;
+    const on = frac != null && (i + 0.5) / segments <= frac;
+    out += `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1, w).toFixed(1)}" height="${h}" fill="${on ? 'var(--data-1)' : 'var(--border)'}"/>`;
+  }
+  if (target != null) {
+    const tx = m.l + Math.min(1, target / hi) * W;
+    out += `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${y - 8}" y2="${y + h + 8}" stroke="var(--text-secondary)" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+    out += `<text x="${tx.toFixed(1)}" y="${y - 12}" text-anchor="middle" style="font-size:9px">ориентир ${esc(fmt(target, 0))}</text>`;
+  }
+  out += `<text x="${m.l}" y="${y + h + 18}" style="font-size:9.5px">0</text>`;
+  out += `<text x="${width - m.r}" y="${y + h + 18}" text-anchor="end" style="font-size:9.5px">${esc(fmt(hi, 0))} ${esc(unit)}</text>`;
+  if (value != null) {
+    out += `<text x="${m.l}" y="${y - 12}" style="font-size:13px;fill:var(--text)">${esc(fmt(value, 0))} ${esc(unit)}</text>`;
+  }
+  out += '</svg>';
+  return out;
+}
+
+/* Hour Distribution: 24 bars of average activity by hour. */
+export function hourDistribution({ hourly = [], width = 440, height = 112, unit = '', label = 'Распределение движения по часам' } = {}) {
+  const arr = Array.from({ length: 24 }, (_, h) => ({ hour: h, value: null }));
+  for (const p of hourly || []) { const h = Number(p.hour); if (h >= 0 && h < 24) arr[h].value = p.value; }
+  if (!arr.some((p) => p.value != null)) return `<svg class="chart" viewBox="0 0 ${width} ${height}" aria-label="${esc(label)}"><text x="${width / 2}" y="${height / 2}" text-anchor="middle" style="font-size:11px">Нет почасовых данных</text></svg>`;
+  const max = Math.max(...arr.map((p) => p.value || 0), 1);
+  const m = { l: 16, r: 12, t: 12, b: 22 };
+  const W = width - m.l - m.r, H = height - m.t - m.b;
+  const bw = W / 24;
+  let out = `<svg class="chart ruler-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">`;
+  arr.forEach((p, h) => {
+    if (p.value == null) return;
+    const bh = (p.value / max) * H;
+    out += `<rect x="${(m.l + h * bw + 1).toFixed(1)}" y="${(m.t + H - bh).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" fill="${h >= 22 || h < 6 ? 'var(--data-3)' : 'var(--data-1)'}" opacity="0.86" ${tipAttr(`${String(h).padStart(2, '0')}:00`, [`${fmt(p.value, 0)} ${unit}`])}/>`;
+  });
+  for (const h of [0, 6, 12, 18]) {
+    out += `<text x="${(m.l + h * bw + bw / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle" style="font-size:9.5px">${String(h).padStart(2, '0')}</text>`;
+  }
   out += '</svg>';
   return out;
 }

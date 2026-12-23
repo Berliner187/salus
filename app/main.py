@@ -25,6 +25,37 @@ app = FastAPI(title="SALUS", version=config.APP_VERSION, docs_url="/api/docs", o
 store.ensure_dirs()
 store.reset_stale_imports()
 
+
+def _migrate_active_dataset():
+    """One-time migration of derived sleep tables (episode-aware builder v2).
+
+    Raw records are untouched; sleep_nights / sleep_stages are recomputed from
+    them so existing installations get the corrected efficiency, midpoint and
+    episode merging without a re-import.
+    """
+    active = store.get_active()
+    if not active:
+        return
+    path = store.dataset_path(active)
+    if not path.exists():
+        return
+    try:
+        con = duckdb.connect(str(path))
+        try:
+            con.execute("CREATE TABLE IF NOT EXISTS _meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+            row = con.execute("SELECT value FROM _meta WHERE key = 'sleep_builder'").fetchone()
+            if not row or row[0] != "2":
+                importer.rebuild_sleep_nights_from_records(con)
+                con.execute("INSERT OR REPLACE INTO _meta VALUES ('sleep_builder', '2')")
+        finally:
+            con.close()
+    except Exception:
+        # Migration must never prevent the service from starting.
+        pass
+
+
+_migrate_active_dataset()
+
 _JOBS = {}
 
 
@@ -43,6 +74,9 @@ async def no_store_middleware(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path.startswith("/static/"):
+        # Interface files change with each deployment; always revalidate.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
@@ -538,6 +572,7 @@ def activate_dataset(import_id: str):
     if not item or item.get("status") != "succeeded" or not store.dataset_path(import_id).exists():
         raise ApiError(404, "unknown_dataset", "Набор не найден")
     store.activate(import_id)
+    _migrate_active_dataset()
     return {"ok": True, "active": import_id}
 
 

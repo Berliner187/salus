@@ -234,85 +234,174 @@ def _subtract(intervals, occupied):
     return out
 
 
-def _sleep_night_date(rec):
-    end = rec["end"]
-    d = end.date()
-    if end.hour >= 12:
-        d = d + timedelta(days=1)
-    return d
+# A gap longer than this between consecutive sleep records splits one episode
+# into separate sleep episodes (late-evening sleep vs. a daytime nap, or two
+# separate nights). Previously records were grouped by the wake date alone,
+# which merged unrelated episodes across a noon boundary and inflated
+# time-in-bed (efficiency 18–36% instead of 85–95%).
+SLEEP_EPISODE_GAP_MIN = 60
+# Midday episodes shorter than this are treated as naps, not as night sleep.
+NAP_MIN_SPAN_MIN = 150
+NAP_ASLEEP_MAX_MIN = 120
+
+
+def _clk(minutes):
+    """Clock minutes since noon (0 = 12:00, 720 = 00:00, 780 = 01:00).
+
+    Using noon as the wrap point keeps late-evening and early-morning times
+    contiguous for linear statistics (the same convention is used in engine.py).
+    """
+    return (minutes - 720) % 1440
+
+
+def _episode_night_date(start, end):
+    """Assign an episode to the morning it belongs to by its midpoint.
+
+    A sleep episode finishing after noon (late sleeper) stays with the date it
+    started, while an evening-to-morning night is attributed to the wake date.
+    """
+    mid = start + (end - start) / 2
+    return mid.date() + timedelta(days=1) if mid.hour >= 12 else mid.date()
+
+
+def _split_episodes(records):
+    """Cluster one source's records into contiguous sleep episodes."""
+    recs = sorted((r for r in records if r["end"] > r["start"] and r["stage"] != "unknown"), key=lambda r: r["start"])
+    episodes = []
+    cur = []
+    cur_end = None
+    for r in recs:
+        if cur and (r["start"] - cur_end).total_seconds() / 60.0 > SLEEP_EPISODE_GAP_MIN:
+            episodes.append(cur)
+            cur = []
+            cur_end = None
+        cur.append(r)
+        cur_end = r["end"] if cur_end is None or r["end"] > cur_end else cur_end
+    if cur:
+        episodes.append(cur)
+    return episodes
+
+
+def _summarize_episode(recs, source):
+    all_intervals = [(r["start"], r["end"]) for r in recs]
+    bedtime = min(s for s, _ in all_intervals)
+    wake = max(e for _, e in all_intervals)
+    by_stage = defaultdict(list)
+    for r in recs:
+        by_stage[r["stage"]].append((r["start"], r["end"]))
+
+    occupied = []
+    segments = []
+    stage_minutes = {k: 0.0 for k in ("deep", "rem", "core", "asleep", "awake")}
+    for st in STAGE_PRIORITY:
+        merged = _union_minutes(by_stage.get(st, []))[1]
+        pieces = _subtract(merged, occupied)
+        for ps, pe in pieces:
+            if pe > ps:
+                stage_minutes[st] += (pe - ps).total_seconds() / 60.0
+                segments.append((ps, pe, st))
+        occupied.extend(merged)
+    segments.sort(key=lambda x: x[0])
+
+    inbed_union, _ = _union_minutes(by_stage.get("inbed", []))
+    span = (wake - bedtime).total_seconds() / 60.0
+    # If explicit InBed intervals exist and cover the episode, use their union;
+    # otherwise the contiguous episode span is time in bed. Gaps between
+    # separate episodes are never counted as time in bed.
+    inbed_min = inbed_union if inbed_union > 0 else span
+    total_asleep = sum(stage_minutes[k] for k in ("deep", "rem", "core", "asleep"))
+    efficiency = min(100.0, max(0.0, 100.0 * total_asleep / inbed_min)) if inbed_min > 0 else 0.0
+    mid = bedtime + (wake - bedtime) / 2
+    mid_min = mid.hour * 60 + mid.minute + mid.second / 60.0
+    is_nap = span <= NAP_MIN_SPAN_MIN and total_asleep <= NAP_ASLEEP_MAX_MIN and 10 * 60 <= mid_min < 17 * 60
+    return {
+        "date": _episode_night_date(bedtime, wake),
+        "bedtime": bedtime, "wake": wake,
+        "total": total_asleep, "deep": stage_minutes["deep"], "rem": stage_minutes["rem"],
+        "core": stage_minutes["core"], "asleep": stage_minutes["asleep"], "awake": stage_minutes["awake"],
+        "inbed": inbed_min, "efficiency": efficiency, "source": source,
+        "detailed": stage_minutes["deep"] + stage_minutes["rem"] + stage_minutes["core"],
+        "is_nap": is_nap, "segments": segments,
+    }
 
 
 def _build_nights(sleep_records):
-    by_night = defaultdict(list)
+    by_source = defaultdict(list)
     for r in sleep_records:
-        if r["stage"] == "unknown":
+        if r.get("stage") == "unknown":
             continue
-        by_night[_sleep_night_date(r)].append(r)
+        by_source[r.get("source") or "unknown"].append(r)
+
+    # Build episodes per source, choose the most detailed source per night.
+    per_night = defaultdict(list)
+    for source, recs in by_source.items():
+        for ep in _split_episodes(recs):
+            summary = _summarize_episode(ep, source)
+            if summary["total"] < 5 or summary["is_nap"]:
+                continue
+            per_night[summary["date"]].append(summary)
 
     nights = []
     stages_rows = []
-    for date_, recs in sorted(by_night.items()):
-        by_source = defaultdict(list)
-        for r in recs:
-            by_source[r["source"] or "unknown"].append(r)
-
-        def score(items):
-            detailed = sum((r["end"] - r["start"]).total_seconds() for r in items if r["stage"] in DETAILED)
-            total = sum((r["end"] - r["start"]).total_seconds() for r in items)
-            return (detailed, total)
-
-        source, chosen = max(by_source.items(), key=lambda kv: score(kv[1]))
-        all_intervals = [(r["start"], r["end"]) for r in chosen if r["end"] > r["start"]]
-        if not all_intervals:
-            continue
-        bedtime = min(s for s, _ in all_intervals)
-        wake = max(e for _, e in all_intervals)
-
-        by_stage = defaultdict(list)
-        for s, e in all_intervals:
-            pass
-        for r in chosen:
-            if r["end"] > r["start"]:
-                by_stage[r["stage"]].append((r["start"], r["end"]))
-
-        occupied = []
-        segments = []
-        stage_minutes = {k: 0.0 for k in ("deep", "rem", "core", "asleep", "awake")}
-        for st in STAGE_PRIORITY:
-            raw_int = by_stage.get(st, [])
-            _tot, merged = _union_minutes(raw_int)
-            pieces = _subtract(merged, occupied)
-            for ps, pe in pieces:
-                if pe > ps:
-                    stage_minutes[st] += (pe - ps).total_seconds() / 60.0
-                    segments.append((ps, pe, st))
-            occupied.extend(merged)
-        segments.sort(key=lambda x: x[0])
-
-        inbed_min, _ = _union_minutes(by_stage.get("inbed", []))
-        if inbed_min <= 0:
-            inbed_min = (wake - bedtime).total_seconds() / 60.0
-        total_asleep = sum(stage_minutes[k] for k in ("deep", "rem", "core", "asleep"))
+    for date_, episodes in sorted(per_night.items()):
+        sources = {e["source"] for e in episodes}
+        chosen_source = max(sources, key=lambda s: (
+            sum(e["detailed"] for e in episodes if e["source"] == s),
+            sum(e["total"] for e in episodes if e["source"] == s),
+        ))
+        chosen = [e for e in episodes if e["source"] == chosen_source]
+        bedtime = min(e["bedtime"] for e in chosen)
+        wake = max(e["wake"] for e in chosen)
+        total_asleep = sum(e["total"] for e in chosen)
+        inbed_min = sum(e["inbed"] for e in chosen)
+        # Per-episode efficiency is additive-safe because gaps are excluded.
         efficiency = min(100.0, max(0.0, 100.0 * total_asleep / inbed_min)) if inbed_min > 0 else 0.0
-
         nights.append({
             "date": date_.isoformat(),
             "bedtime": bedtime,
             "wake": wake,
             "total": total_asleep,
-            "deep": stage_minutes["deep"],
-            "rem": stage_minutes["rem"],
-            "core": stage_minutes["core"],
-            "asleep": stage_minutes["asleep"],
-            "awake": stage_minutes["awake"],
+            "deep": sum(e["deep"] for e in chosen),
+            "rem": sum(e["rem"] for e in chosen),
+            "core": sum(e["core"] for e in chosen),
+            "asleep": sum(e["asleep"] for e in chosen),
+            "awake": sum(e["awake"] for e in chosen),
             "inbed": inbed_min,
             "efficiency": efficiency,
-            "sources": len(by_source),
-            "source": source,
+            "sources": len(sources),
+            "source": chosen_source,
         })
-        for ps, pe, st in segments:
-            stages_rows.append((date_.isoformat(), ps, pe, st))
+        for e in chosen:
+            for ps, pe, st in e["segments"]:
+                stages_rows.append((date_.isoformat(), ps, pe, st))
     return nights, stages_rows
+
+
+def rebuild_sleep_nights_from_records(con):
+    """Recompute sleep_nights / sleep_stages from raw records (derived data).
+
+    Used as a one-time migration for datasets imported before the episode-aware
+    sleep builder; returns (nights_count, stages_count).
+    """
+    rows = con.execute(
+        "SELECT source, start_ts, end_ts, value_text FROM records "
+        "WHERE type = 'HKCategoryTypeIdentifierSleepAnalysis' OR slug = 'sleepAnalysis'"
+    ).fetchall()
+    records = [{"source": r[0], "start": r[1], "end": r[2], "stage": r[3] or "unknown"} for r in rows]
+    nights, stages = _build_nights(records)
+    con.execute("DELETE FROM sleep_stages")
+    con.execute("DELETE FROM sleep_nights")
+    for n in nights:
+        con.execute(
+            "INSERT INTO sleep_nights VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [n["date"], n["bedtime"], n["wake"], epoch_of(n["bedtime"]), epoch_of(n["wake"]),
+             round(n["total"], 2), round(n["deep"], 2), round(n["core"], 2), round(n["rem"], 2),
+             round(n["asleep"], 2), round(n["awake"], 2), round(n["inbed"], 2), round(n["efficiency"], 2),
+             n["sources"], n["source"]],
+        )
+    for row in stages:
+        con.execute("INSERT INTO sleep_stages VALUES (?,?,?,?)", [row[0], _fmt(row[1]), _fmt(row[2]), row[3]])
+    return len(nights), len(stages)
 
 
 def run_import(import_id, upload_path: Path, kind_info, report):
@@ -810,3 +899,5 @@ def _build_db(con, tmp_dir: Path, counts):
     con.execute("CREATE INDEX idx_records_type_start ON records(type, start_ts)")
     con.execute("CREATE INDEX idx_workouts_start ON workouts(start_ts)")
     con.execute("CREATE INDEX idx_sleep_date ON sleep_nights(date)")
+    con.execute("CREATE TABLE IF NOT EXISTS _meta (key VARCHAR PRIMARY KEY, value VARCHAR)")
+    con.execute("INSERT OR REPLACE INTO _meta VALUES ('sleep_builder', '2')")
