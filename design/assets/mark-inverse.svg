@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SALUS">
-  <rect x="0" y="0" width="64" height="64" rx="14" fill="#F2F2F0"/>
-  <g fill="none" stroke="#0C0C0C" stroke-linecap="round">
-    <circle cx="32" cy="32" r="22" stroke-width="2.5"/>
-    <path d="M32 6.5v3.5M32 54v3.5M6.5 32h3.5M54 32h3.5" stroke-width="2" opacity="0.75"/>
-    <path d="M39 23C39 17.5 24.5 17.5 24.5 26.5C24.5 34 39.5 31 39.5 38.5C39.5 47.5 25 47.5 25 42.5" stroke-width="4.5"/>
-  </g>
-</svg>

@@ -1,6 +1,20 @@
+# Python
 __pycache__/
 *.pyc
-.venv/
 .pytest_cache/
+.venv/
+venv/
+
+# OS
 .DS_Store
+
+# MultiTool local artifacts
 .multitool/
+
+# Local health data — never commit real exports or databases
+.env
+.env.*
+export.zip
+*.duckdb
+*.db
+data/

@@ -11,17 +11,17 @@
 Запрещены: медицинский крест, сердце, силуэт бегуна, типовой ЭКГ-зигзаг.
 
 ### Файлы
-- `design/assets/mark.svg` — знак, ink на прозрачном (тёмная тема: `currentColor` не используется, заливка `#F2F2F0`; для светлой — `mark-light.svg`).
-- `design/assets/mark-light.svg` — знак для светлой темы.
-- `design/assets/mark-inverse.svg` — инверсная монохромная версия.
-- `design/assets/logo-horizontal.svg` — горизонтальная композиция: знак + SALUS + дескриптор.
-- `design/assets/logo-horizontal-light.svg` — светлая версия.
-- `design/assets/logo-compact.svg` — компактная композиция (знак над словом).
-- `design/assets/app-icon.svg` — иконка приложения 512×512, инверсная (paper на ink).
-- `design/assets/favicon.svg` — favicon 32×32.
-- `design/assets/watermark.svg` — знак-водяной знак (низкая контрастность, 8%).
+- `app/static/assets/mark.svg` — знак, ink на прозрачном (тёмная тема: `currentColor` не используется, заливка `#F2F2F0`; для светлой — `mark-light.svg`).
+- `app/static/assets/mark-light.svg` — знак для светлой темы.
+- `app/static/assets/mark-inverse.svg` — инверсная монохромная версия.
+- `app/static/assets/logo-horizontal.svg` — горизонтальная композиция: знак + SALUS + дескриптор.
+- `app/static/assets/logo-horizontal-light.svg` — светлая версия.
+- `app/static/assets/logo-compact.svg` — компактная композиция (знак над словом).
+- `app/static/assets/app-icon.svg` — иконка приложения 512×512, инверсная (paper на ink).
+- `app/static/assets/favicon.svg` — favicon 32×32.
+- `app/static/assets/watermark.svg` — знак-водяной знак (низкая контрастность, 8%).
 
-Рабочие копии для веба лежат в `app/static/assets/`.
+Единственные рабочие копии — `app/static/assets/`; в `design/` они не дублируются.
 
 ## 2. Правила использования
 - Минимальный размер знака: 16 × 16 px. На 16 px деления шкалы упрощаются (остаётся внешнее кольцо и две дуги).
