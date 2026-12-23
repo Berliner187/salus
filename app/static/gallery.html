@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SALUS — Design System &amp; Component Gallery</title>
+  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg">
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script>try { var t = localStorage.getItem('salus_theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/overview" aria-label="SALUS">
+        <img src="/static/assets/mark.svg" alt="" width="32" height="32" id="gallery-mark">
+        <span class="brand-text"><span class="brand-name">SALUS</span><span class="brand-desc">Design System · Component Gallery</span></span>
+      </a>
+      <div class="topbar-spacer"></div>
+      <span class="badge hatch">SYNTHETIC FIXTURE DATA</span>
+      <a class="btn" href="/overview">← К приложению</a>
+      <button class="btn" id="gallery-theme">◐ тема</button>
+    </div>
+  </header>
+  <main id="gallery-root"></main>
+  <footer class="footer"><span>SALUS · Anatomical Modernism · Monochrome Health Intelligence</span><span>Все значения на этой странице — синтетические демонстрационные данные</span></footer>
+  <script type="module" src="/static/js/gallery.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+services:
+  salus:
+    build: .
+    container_name: salus
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - salus-data:/data
+    environment:
+      PORT: "8080"
+      DATA_DIR: "/data"
+      TZ: "${TZ:-Europe/Moscow}"
+      MAX_UPLOAD_MB: "0"
+      HR_MAX: ""
+      HR_ZONES: ""
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 5
+
+volumes:
+  salus-data:
+    name: salus-data
