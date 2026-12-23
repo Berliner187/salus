@@ -105,8 +105,11 @@ python3 tests/fixtures/gen_fixture.py --out /tmp/salus-export.zip --days 75
 - One user, no authentication, loopback only. Mobile layout adapts but the target screen is a desktop.
 - Derived indices (Recovery Index, Readiness, Sleep Balance, …) are the SALUS methodology — not medical measurements and not Apple's metrics.
 
+## License
+
+MIT — see [LICENSE](LICENSE).
+
 ## Notes for contributors
 
 - The UI and import report are currently in Russian.
 - Screenshots in this README come from a running local instance with fabricated data.
-- There is no LICENSE file yet — ask before reusing the code.
